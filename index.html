@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Ajedrez Mágico</title>
+    <meta name="description" content="Ajedrez en 3D donde cada captura es un duelo: la pieza se convierte en caballero y derrota a su rival." />
+    <meta name="theme-color" content="#110d0a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Ajedrez Mágico" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  </head>
+  <body data-style="marble">
+    <canvas id="c" aria-label="Tablero de ajedrez en 3D"></canvas>
+
+    <header class="top">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="" width="40" height="40" />
+        <div>
+          <h1>Ajedrez Mágico</h1>
+          <p>Elige cómo quieres que se vea el juego</p>
+        </div>
+      </div>
+      <div class="tools">
+        <button id="replay" class="tool" type="button" aria-label="Repetir la partida" title="Repetir la partida">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.6h4.6" /></svg>
+        </button>
+        <button id="fs" class="tool" type="button" aria-label="Pantalla completa" title="Pantalla completa">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="styles" aria-label="Estilo visual">
+      <p id="blurb" class="blurb"></p>
+      <div class="options" role="radiogroup" aria-label="Estilo visual"></div>
+      <p class="hint">Arrastra sobre el tablero para girarlo.</p>
+    </nav>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
