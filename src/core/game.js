@@ -291,15 +291,37 @@ export class Board {
   // ---------- Caballo: salta al galope ----------
   async riderAct(p, to, victimSq) {
     const R = await this.awaken(p);
-    const tilt = R.pivot;
     const a = R.root.position.clone(), b = squarePos(to);
+    // Recorre la «L»: primero el tramo largo y después gira para el corto.
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const corner = Math.abs(dx) > Math.abs(dz) ? new THREE.Vector3(b.x, 0, a.z) : new THREE.Vector3(a.x, 0, b.z);
+    await this.leap(R, corner, 0.75, false);
+    await this.leap(R, b, 0.6, true);
+    if (victimSq) {
+      this.explode(victimSq, b.clone().sub(corner).setY(0).normalize());
+    } else {
+      burst(this.scene, this.clock, { origin: b.clone().setY(0.05), color: '#6a5248', count: 40, speed: 1.4, up: 0.8, life: 0.6, size: 0.18, additive: false });
+      if (!this.silent) { sfx('impact'); buzz(12); }
+    }
+    // Se encabrita y vuelve a apoyarse.
+    const tilt = R.pivot;
+    await this.clock.tween(0.2, (t) => { tilt.rotation.x = 0.3 * (1 - t); }, ease.out);
+    await this.clock.tween(0.36, (t) => { tilt.rotation.x = -Math.sin(t * Math.PI) * 0.32; });
+    tilt.rotation.x = 0;
+    await this.turn(R, restYaw(p.userData.color), 0.25);
+    await this.petrify(R, to);
+  }
+
+  // Un salto al galope del caballo hasta `b`.
+  async leap(R, b, up, last) {
+    const tilt = R.pivot;
+    const a = R.root.position.clone();
     const d = Math.hypot(b.x - a.x, b.z - a.z);
-    await this.turn(R, yawTo(a, b), 0.22);
-    // Toma impulso.
-    await this.clock.tween(0.16, (t) => { tilt.rotation.x = -0.2 * t; R.root.position.y = -0.04 * t; }, ease.out);
+    if (d < 0.02) return;
+    await this.turn(R, yawTo(a, b), 0.2);
+    await this.clock.tween(0.12, (t) => { tilt.rotation.x = -0.2 * t; R.root.position.y = -0.04 * t; }, ease.out);
     if (!this.silent) sfx('whoosh');
-    const up = 0.9 + d * 0.15;
-    await this.clock.tween(0.5 + d * 0.06, (t, raw) => {
+    await this.clock.tween(0.36 + d * 0.08, (t, raw) => {
       R.root.position.x = a.x + (b.x - a.x) * t;
       R.root.position.z = a.z + (b.z - a.z) * t;
       R.root.position.y = Math.sin(raw * Math.PI) * up;
@@ -307,18 +329,11 @@ export class Board {
       if (this.cinematic) this.focus.lerp(R.root.position, 0.15);
     }, ease.inOut);
     R.root.position.y = 0;
-    if (victimSq) {
-      this.explode(victimSq, b.clone().sub(a).setY(0).normalize());
-    } else {
-      burst(this.scene, this.clock, { origin: b.clone().setY(0.05), color: '#6a5248', count: 40, speed: 1.4, up: 0.8, life: 0.6, size: 0.18, additive: false });
-      if (!this.silent) { sfx('impact'); buzz(12); }
+    if (!last) {
+      burst(this.scene, this.clock, { origin: b.clone().setY(0.05), color: '#6a5248', count: 18, speed: 0.9, up: 0.5, life: 0.45, size: 0.14, additive: false });
+      if (!this.silent) sfx('step');
+      await this.clock.tween(0.1, (t) => { tilt.rotation.x = 0.3 * (1 - t); });
     }
-    // Se encabrita y vuelve a apoyarse.
-    await this.clock.tween(0.2, (t) => { tilt.rotation.x = 0.3 * (1 - t); }, ease.out);
-    await this.clock.tween(0.36, (t) => { tilt.rotation.x = -Math.sin(t * Math.PI) * 0.32; });
-    tilt.rotation.x = 0;
-    await this.turn(R, restYaw(p.userData.color), 0.25);
-    await this.petrify(R, to);
   }
 
   // ---------- Reina y torre: crecen ----------
@@ -371,7 +386,7 @@ export class Board {
     const pivot = new THREE.Group();
     w.root.add(pivot);
     pivot.add(w.model);
-    const W = { ...w, pivot, current: null, alive: true, piece: p, actions: {} };
+    const W = { ...w, pivot, current: null, alive: true, piece: p, actions: {}, role: this.role(p) };
     if (this.role(p).warrior) {
       W.mixer = new THREE.AnimationMixer(w.model);
       W.actions = Object.fromEntries(Object.entries(w.clips).map(([k, c]) => [k, W.mixer.clipAction(c)]));
@@ -422,7 +437,8 @@ export class Board {
 
   anim(W, name, fade = 0.18, { once = false, speed = 1 } = {}) {
     const next = W.actions[name];
-    if (!next || W.current === next) return next;
+    if (!next) return next;
+    if (W.current === next) { next.setEffectiveTimeScale(speed); return next; }
     next.reset();
     next.setEffectiveTimeScale(speed);
     next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
@@ -440,22 +456,38 @@ export class Board {
     await this.clock.tween(d * Math.min(1.6, 0.5 + Math.abs(y1 - y0) / 2), (t) => { W.root.rotation.y = y0 + (y1 - y0) * t; });
   }
 
+  // Cada guerrero anda a su manera: el rey y el peón nunca corren y pisan fuerte, la reina
+  // avanza con su paso propio dejando brasas y el alfil corre en las diagonales largas.
   async walk(W, target, run = false) {
     const a = W.root.position.clone();
     const d = Math.hypot(target.x - a.x, target.z - a.z);
     if (d < 0.02) return;
-    this.anim(W, run ? 'Running' : 'Walking');
+    const role = W.role ?? {};
+    run = run && !!W.actions.Running;
+    const rate = run ? 1 : role.walkRate ?? 1;
+    this.anim(W, run ? 'Running' : 'Walking', 0.18, { speed: rate });
     await this.turn(W, yawTo(a, target));
     const k = (this.height[W.type] ?? 1.5) / 1.5;
-    const speed = W.clips[run ? 'Running' : 'Walking']?.userData?.speed ?? (run ? 2.6 : 1.15) * k;
+    const speed = (W.clips[run ? 'Running' : 'Walking']?.userData?.speed ?? (run ? 2.6 : 1.15) * k) * rate;
+    const stride = (run ? 0.55 : 0.42) * k * (role.walkRate ? 1.3 : 1);
+    const color = W.piece.userData.color === 'black' ? ICE : FIRE;
     let stepT = 0;
     await this.clock.tween(d / speed, (t, raw) => {
       W.root.position.lerpVectors(a, target, raw);
       if (this.cinematic) this.focus.lerp(W.root.position, 0.2);
-      const n = Math.floor((raw * d) / ((run ? 0.55 : 0.42) * k));
-      if (n > stepT) { stepT = n; if (!this.silent) sfx('step'); }
+      const n = Math.floor((raw * d) / stride);
+      if (n > stepT) {
+        stepT = n;
+        if (!this.silent) sfx('step');
+        if (role.heavy) {
+          this.shake = Math.max(this.shake, 0.035);
+          burst(this.scene, this.clock, { origin: W.root.position.clone().setY(0.05), color: '#5a463e', count: 10, speed: 0.6, up: 0.3, life: 0.5, size: 0.14, additive: false });
+        }
+        if (role.trail) burst(this.scene, this.clock, { origin: W.root.position.clone().setY(0.08), color, count: 14, speed: 0.35, up: 0.9, life: 0.7, size: 0.1 });
+      }
     }, ease.linear);
   }
+
 
   // Coronación: el peón se convierte en la pieza elegida con un destello.
   async promote(sq, type) {

@@ -31,14 +31,21 @@ export const INFIERNO = {
   sides: { w: { name: 'rojas', label: 'Rojas', color: '#ff6a1a' }, b: { name: 'azules', label: 'Azules', color: '#46a8ff' } },
   rivalHue: 3.55,
   // La peana ocupa este ancho de casilla; la altura se limita para no tapar el tablero.
-  fit: { base: 0.86, baseOf: { knight: 0.96 }, maxHeight: { king: 2.3, queen: 2.15, bishop: 2.0, knight: 1.9, rook: 1.75, pawn: 1.45 } },
+  // Altura de cada pieza (rey > reina > alfil = caballo = torre > peón). La peana nunca pasa
+  // de `maxBase` casillas; si con eso no llega a su altura, se estira un poco en vertical (`stretch`).
+  fit: {
+    height: { king: 2.15, queen: 1.9, bishop: 1.5, knight: 1.5, rook: 1.5, pawn: 1.15 },
+    maxBase: { king: 0.94, queen: 0.94, bishop: 0.94, knight: 0.98, rook: 0.92, pawn: 0.86 },
+    stretch: { knight: 1.15 },
+    widen: { bishop: 1.22 },
+  },
   // Cómo se mueve y ataca cada pieza.
   //  warrior: modelo rigueado (sin peana) con sus clips. rider: caballo sin peana animado por código.
   //  grow: sin animación; la pieza crece, se desliza y vuelve a su tamaño.
   roles: {
-    king: { warrior: 'kingAnim', walk: 'Walking', run: 'Running', attack: { clip: 'Spartan_Kick', kind: 'melee', reach: 0.8, impact: 'hips', inPlace: false } },
-    queen: { warrior: 'queenAnim', walk: 'Reina_infernal_andar', run: 'Running', attack: { clip: 'Grip_and_Throw_Down', kind: 'lift', from: 0.2, to: 4.4, grip: 1.15, impact: 3.45, speed: 1.35 } },
-    pawn: { warrior: 'pawnAnim', walk: 'Walking', run: 'Running', attack: { clip: 'Peon_Demonio', kind: 'melee', reach: 0.7, from: 0, to: 2.1, impact: 1.62, speed: 1.15 } },
+    king: { warrior: 'kingAnim', walk: 'Walking', heavy: true, attack: { clip: 'Spartan_Kick', kind: 'melee', reach: 0.8, impact: 'hips', inPlace: false } },
+    queen: { warrior: 'queenAnim', walk: 'Reina_infernal_andar', walkRate: 1.45, trail: true, attack: { clip: 'Grip_and_Throw_Down', kind: 'lift', from: 0.2, to: 4.4, grip: 1.15, impact: 3.45, speed: 1.35 } },
+    pawn: { warrior: 'pawnAnim', walk: 'Walking', attack: { clip: 'Peon_Demonio', kind: 'melee', reach: 0.7, from: 0, to: 2.1, impact: 1.62, speed: 1.15 } },
     bishop: { warrior: 'bishopAnim', walk: 'Walking', run: 'Running', attack: { clip: 'Crouch_Charge_and_Throw', kind: 'ranged', from: 3.4, to: 7.6, impact: 5.35, speed: 1.6 } },
     knight: { rider: 'knightRide' },
     rook: { grow: 1.35 },
@@ -86,19 +93,23 @@ function normalize(obj, height) {
   return outer;
 }
 
-// Escala la pieza para que su peana ocupe `base` casillas (sin pasar de maxH de alto).
-function fitBase(obj, base, maxH) {
+// Escala la pieza a la altura `height` sin que la peana pase de `maxBase` casillas.
+// Si la peana lo impide, se estira en vertical hasta `stretch` veces para acercarse a la altura.
+function fitBase(obj, height, maxBase, stretch = 1, widen = 1) {
   const inner = new THREE.Group();
   inner.add(obj);
   const c0 = baseCenter(inner);
   const h0 = c0.box.max.y - c0.box.min.y;
-  const s = Math.min(base / c0.width, maxH / h0);
-  inner.scale.setScalar(s);
+  const s = Math.min(height / h0, maxBase / c0.width);
+  const sy = Math.min(stretch, height / (h0 * s));
+  const sw = Math.min(widen, maxBase / (c0.width * s));
+  inner.scale.set(s * sw, s * sy, s * sw);
   const c = baseCenter(inner);
   inner.position.set(-c.x, -c.box.min.y, -c.z);
   const outer = new THREE.Group();
   outer.add(inner);
-  outer.userData.height = h0 * s;
+  outer.userData.height = h0 * s * sy;
+  outer.userData.base = c.width;
   outer.userData.scale = s;
   return outer;
 }
@@ -206,11 +217,11 @@ function makeBoard(gltf, pack) {
 export function prepare(gltf, pack = INFIERNO) {
   const board = makeBoard(gltf.board, pack);
   const boardBox = boxOf(board);
-  const { base, maxHeight } = pack.fit;
+  const F = pack.fit;
 
   const src = gltf.pieces.scene;
   const take = (name) => src.getObjectByName(name).clone();
-  const fit = (o, type) => { const f = fitBase(o, pack.fit.baseOf?.[type] ?? base, maxHeight[type]); shadowsOn(f); return f; };
+  const fit = (o, type) => { const f = fitBase(o, F.height[type], F.maxBase[type], F.stretch?.[type], F.widen?.[type]); shadowsOn(f); return f; };
   const proto = {
     king: [fit(gltf.king.scene, 'king')],
     queen: [fit(gltf.queen.scene, 'queen')],
@@ -220,6 +231,7 @@ export function prepare(gltf, pack = INFIERNO) {
     pawn: [fit(take('pawn3'), 'pawn'), fit(take('pawn4'), 'pawn')],
   };
   const heights = Object.fromEntries(Object.entries(proto).map(([k, v]) => [k, v[0].userData.height]));
+  const bases = Object.fromEntries(Object.entries(proto).map(([k, v]) => [k, +v[0].userData.base.toFixed(2)]));
 
   // Piezas tal como estaban en el modelo conjunto, para la colección.
   const showcase = Object.keys(pack.layout).map((name) => {
@@ -242,6 +254,7 @@ export function prepare(gltf, pack = INFIERNO) {
     g.scene.traverse((o) => { if (o.isSkinnedMesh) skinned = true; });
     const clips = {};
     for (const c of g.animations) clips[c.name] = cleanClip(c, bind);
+    if (!role.run) delete clips.Running;
     // Andar y correr: sin desplazamiento propio; se guarda su velocidad para avanzar al mismo ritmo.
     for (const [slot, name] of [['Walking', role.walk], ['Running', role.run]]) {
       const raw = g.animations.find((c) => c.name === name);
@@ -283,6 +296,7 @@ export function prepare(gltf, pack = INFIERNO) {
     board,
     boardBox,
     heights,
+    bases,
     showcase,
     roles: pack.roles,
     // Pieza lista para colocar: mira hacia +Z (las rojas se giran al colocarlas).

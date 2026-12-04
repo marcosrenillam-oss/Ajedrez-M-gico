@@ -11,12 +11,12 @@ const VIEWS = {
 };
 const TYPES = [['king', 'Rey'], ['queen', 'Reina'], ['bishop', 'Alfil'], ['knight', 'Caballo'], ['rook', 'Torre'], ['pawn', 'Peón']];
 const ABOUT = {
-  king: 'Se convierte en guerrero: camina, corre y derriba de una patada.',
+  king: 'Se convierte en guerrero: avanza con paso pesado, sin prisa, y derriba de una patada.',
   queen: 'Se convierte en reina infernal: avanza con su paso propio, levanta a su rival sin tocarlo y lo estampa contra el suelo.',
-  bishop: 'Se convierte en hechicero: carga y lanza una bola de fuego desde lejos.',
-  knight: 'Se convierte en jinete sin peana y salta al galope sobre las demás piezas.',
+  bishop: 'Se convierte en hechicero: corre por las diagonales y lanza una bola de fuego desde lejos.',
+  knight: 'Se convierte en jinete y recorre su «L» en dos saltos al galope, por encima de las demás piezas.',
   rook: 'No tiene animación: crece, se desliza y aplasta a su rival.',
-  pawn: 'Se convierte en demonio: gira con su espada en llamas y golpea.',
+  pawn: 'Se convierte en demonio: marcha al frente y gira con su espada en llamas para golpear.',
 };
 const CLIPS = [['Walking', 'Caminar'], ['Running', 'Correr'], ['attack', 'Ataque']];
 
@@ -199,7 +199,7 @@ function render() {
     row.className = 'chips';
     for (const [id, label] of TYPES) row.append(button(label, type === id, () => { type = id; app.show('collection', { data: { view: 'pieces' } }); }));
     extra.append(row);
-    if (warrior) for (const [id, label] of CLIPS) extra.append(button(label, clipName === id, () => { playClip(id); render(); }));
+    if (warrior) for (const [id, label] of CLIPS) if (warrior.clips[id]) extra.append(button(label, clipName === id, () => { playClip(id); render(); }));
     extra.append(button(color === 'white' ? 'Ver azul' : 'Ver rojo', false, () => {
       color = color === 'white' ? 'black' : 'white';
       app.show('collection', { data: { view: 'pieces' } });
