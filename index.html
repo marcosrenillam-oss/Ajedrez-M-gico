@@ -19,12 +19,12 @@
   <body data-style="marble">
     <canvas id="c" aria-label="Tablero de ajedrez en 3D"></canvas>
 
-    <header class="top">
+    <header class="top" data-dock>
       <div class="brand">
         <img src="./icons/icon.svg" alt="" width="40" height="40" />
         <div>
           <h1>Ajedrez Mágico</h1>
-          <p>Arrastra para girar el tablero</p>
+          <p id="hint">Toca una pieza para empezar</p>
         </div>
       </div>
       <div class="tools">
@@ -32,24 +32,29 @@
           <svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9 8.5h4.2a2.3 2.3 0 0 1 0 4.6H9.6M9 15.5h5.2" /></svg>
           <span id="coins">0</span><span class="sr">monedas</span>
         </div>
-        <button id="replay" class="tool" type="button" aria-label="Repetir la partida" title="Repetir la partida">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.6h4.6" /></svg>
-        </button>
         <button id="fs" class="tool" type="button" aria-label="Pantalla completa" title="Pantalla completa">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
       </div>
     </header>
 
-    <div class="dock">
-      <button id="openShop" class="shop-btn" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8Z" /><path d="M9 8V6.5a3 3 0 0 1 6 0V8" /></svg>
-        Tienda
-      </button>
-      <p class="equipped">Pack equipado: <b id="eqName">Mármol</b></p>
-    </div>
+    <div id="menuLabels" class="mlabels" hidden></div>
 
-    <section id="shop" class="shop" aria-labelledby="shopTitle" hidden>
+    <section id="hud" class="hud" data-dock hidden>
+      <div id="pTop" class="player" data-dock><span class="pdot" aria-hidden="true"></span><span class="pname"></span><span class="pcaps"></span></div>
+      <div class="hud-bottom" data-dock>
+        <div id="pBottom" class="player"><span class="pdot" aria-hidden="true"></span><span class="pname"></span><span class="pcaps"></span></div>
+        <p id="gStatus" class="gstatus" role="status" aria-live="polite"></p>
+        <div class="gbtns">
+          <button id="gMenu" class="ghost" type="button">Menú</button>
+          <button id="gUndo" class="ghost" type="button">Deshacer</button>
+          <button id="gFlip" class="ghost" type="button">Girar</button>
+          <button id="gResign" class="ghost" type="button">Rendirse</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="shop" class="shop" aria-labelledby="shopTitle" data-dock hidden>
       <div class="shop-head">
         <h2 id="shopTitle">Tienda de packs</h2>
         <button id="closeShop" class="tool" type="button" aria-label="Cerrar la tienda">
@@ -64,9 +69,22 @@
           <p id="selBlurb"></p>
         </div>
         <button id="action" class="action" type="button">Equipar</button>
-        <button id="devCoins" class="dev" type="button">Sumar 1.000 monedas de prueba</button>
       </div>
     </section>
+
+    <div id="sheet" class="sheet" hidden>
+      <div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="sheet-head">
+          <h2 id="sheetTitle"></h2>
+          <button id="sheetClose" class="tool" type="button" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <p id="sheetText"></p>
+        <div id="sheetBody"></div>
+        <div id="sheetActions" class="sheet-actions"></div>
+      </div>
+    </div>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 

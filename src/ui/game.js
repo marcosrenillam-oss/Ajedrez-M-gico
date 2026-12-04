@@ -1,0 +1,318 @@
+// Partida de ajedrez: reglas, turnos, marcas en el tablero, máquina y final de partida.
+import * as THREE from 'three';
+import { Chess } from 'chess.js';
+import { squarePos } from '../core/pieces.js';
+import { store, settings, addCoins } from '../store.js';
+import { app, $, sheet, toast, renderCoins, fmt } from '../app.js';
+
+const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+const GLYPH = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
+const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const LEVEL = { easy: 'fácil', normal: 'normal', hard: 'difícil' };
+const REWARD = { easy: 100, normal: 150, hard: 250 };
+
+let g = null; // { chess, vs, level, human, over }
+let busy = false;
+let selected = null;
+let marks = null;
+let worker = null;
+let thinkingToken = 0;
+
+const side = (c) => (c === 'w' ? 'blancas' : 'negras');
+const isAiTurn = () => g.vs === 'ai' && g.chess.turn() !== g.human;
+
+export function init() {
+  $('#gMenu').addEventListener('click', leaveGame);
+  $('#gUndo').addEventListener('click', undo);
+  $('#gFlip').addEventListener('click', () => app.setYaw(app.yaw === 0 ? Math.PI : 0));
+  $('#gResign').addEventListener('click', resign);
+}
+
+function newGame(data) {
+  g = { chess: new Chess(), vs: data.vs, level: data.level ?? 'normal', human: data.human ?? 'w', over: false };
+}
+
+// ---------- Entrar / salir ----------
+export function enter(board, data) {
+  if (data || !g) newGame(data ?? { vs: 'friend' });
+  busy = false;
+  selected = null;
+  thinkingToken++;
+  board.setupFen(g.chess.fen());
+  board.timeScale = settings.duels === 'fast' ? 1.9 : 1;
+  buildMarks(board);
+  app.setYaw(viewYawFor(g.chess.turn()), true);
+  $('#hint').textContent = 'Arrastra para girar el tablero';
+  $('#hud').hidden = false;
+  refresh();
+  if (!g.over && isAiTurn()) askAi();
+}
+
+export function leave() {
+  $('#hud').hidden = true;
+  thinkingToken++;
+}
+
+function viewYawFor(turn) {
+  if (g.vs === 'ai') return g.human === 'w' ? 0 : Math.PI;
+  if (!settings.flip) return 0;
+  return turn === 'w' ? 0 : Math.PI;
+}
+
+async function leaveGame() {
+  if (!g.over && g.chess.history().length > 0) {
+    const ok = await sheet({ title: '¿Salir de la partida?', text: 'Se perderá la partida en curso.', actions: [{ label: 'Seguir jugando', value: null }, { label: 'Salir al menú', value: 'out', primary: true }] });
+    if (ok !== 'out') return;
+  }
+  app.show('menu');
+}
+
+// ---------- Marcas sobre el tablero ----------
+function buildMarks(board) {
+  const accent = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#d4a34c');
+  const mat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const flat = (geo) => { geo.rotateX(-Math.PI / 2); return geo; };
+  const group = new THREE.Group();
+  board.scene.add(group);
+  const sq = flat(new THREE.PlaneGeometry(0.96, 0.96));
+  marks = {
+    group,
+    sel: new THREE.Mesh(sq, mat(accent, 0.55)),
+    last: [new THREE.Mesh(sq, mat('#ffd76a', 0.28)), new THREE.Mesh(sq, mat('#ffd76a', 0.28))],
+    check: new THREE.Mesh(sq, mat('#ff2a2a', 0.6)),
+    dot: flat(new THREE.CircleGeometry(0.15, 24)),
+    ring: flat(new THREE.RingGeometry(0.36, 0.46, 32)),
+    tmat: mat(accent, 0.75),
+    targets: [],
+  };
+  group.add(marks.sel, ...marks.last, marks.check);
+  [marks.sel, ...marks.last, marks.check].forEach((m) => (m.visible = false));
+}
+
+function place(mesh, square, y = 0.012) {
+  mesh.position.copy(squarePos(square)).setY(y);
+  mesh.visible = true;
+}
+
+function clearTargets() {
+  marks.targets.forEach((m) => marks.group.remove(m));
+  marks.targets = [];
+  marks.sel.visible = false;
+}
+
+function showTargets(from) {
+  clearTargets();
+  place(marks.sel, from, 0.011);
+  if (!settings.hints) return;
+  for (const m of g.chess.moves({ square: from, verbose: true })) {
+    if (marks.targets.some((t) => t.userData.to === m.to)) continue;
+    const t = new THREE.Mesh(m.captured ? marks.ring : marks.dot, marks.tmat);
+    place(t, m.to, 0.014);
+    t.userData.to = m.to;
+    marks.group.add(t);
+    marks.targets.push(t);
+  }
+}
+
+function refreshMarks() {
+  const last = g.chess.history({ verbose: true }).at(-1);
+  marks.last.forEach((m) => (m.visible = false));
+  if (last) { place(marks.last[0], last.from, 0.01); place(marks.last[1], last.to, 0.01); }
+  marks.check.visible = false;
+  if (g.chess.inCheck()) {
+    const turn = g.chess.turn();
+    const board = g.chess.board();
+    board.forEach((row, r) => row.forEach((p, f) => { if (p?.type === 'k' && p.color === turn) place(marks.check, 'abcdefgh'[f] + (8 - r), 0.013); }));
+  }
+}
+
+// ---------- Interfaz de la partida ----------
+function captured() {
+  const by = { w: [], b: [] };
+  for (const m of g.chess.history({ verbose: true })) if (m.captured) by[m.color].push(m.captured);
+  return by;
+}
+
+function playerName(c) {
+  if (g.vs === 'friend') return c === 'w' ? 'Blancas' : 'Negras';
+  return c === g.human ? 'Tú' : `Máquina (${LEVEL[g.level]})`;
+}
+
+function refresh(status) {
+  const caps = captured();
+  const score = (c) => caps[c].reduce((s, p) => s + VALUE[p], 0);
+  const turn = g.chess.turn();
+  // En vertical, arriba va el rival de quien mira el tablero.
+  const bottom = g.vs === 'ai' ? g.human : app.yaw === 0 ? 'w' : 'b';
+  for (const [slot, c] of [['#pBottom', bottom], ['#pTop', bottom === 'w' ? 'b' : 'w']]) {
+    const el = $(slot);
+    el.dataset.color = c;
+    el.classList.toggle('active', !g.over && turn === c);
+    $('.pname', el).textContent = playerName(c);
+    const diff = score(c) - score(c === 'w' ? 'b' : 'w');
+    const sorted = [...caps[c]].sort((a, b) => VALUE[a] - VALUE[b]);
+    $('.pcaps', el).textContent = sorted.map((p) => GLYPH[p]).join('') + (diff > 0 ? ` +${diff}` : '');
+  }
+  let msg = status;
+  if (!msg) {
+    if (g.over) msg = g.result;
+    else if (g.chess.inCheck()) msg = `¡Jaque a las ${side(turn)}!`;
+    else if (g.vs === 'ai') msg = turn === g.human ? 'Te toca mover' : 'La máquina está pensando…';
+    else msg = `Juegan las ${side(turn)}`;
+  }
+  $('#gStatus').textContent = msg;
+  $('#gUndo').disabled = busy || g.over || g.chess.history().length === 0 || (g.vs === 'ai' && isAiTurn());
+  $('#gResign').disabled = g.over;
+  $('#gFlip').hidden = g.vs === 'friend' && settings.flip;
+  refreshMarks();
+}
+
+// ---------- Jugar ----------
+export function tap({ square }) {
+  if (!g || g.over || busy || isAiTurn() || !square) return;
+  const piece = g.chess.get(square);
+  if (selected) {
+    const moves = g.chess.moves({ square: selected, verbose: true }).filter((m) => m.to === square);
+    if (moves.length) return humanMove(selected, square, moves);
+  }
+  if (piece && piece.color === g.chess.turn()) {
+    selected = square;
+    showTargets(square);
+  } else {
+    selected = null;
+    clearTargets();
+  }
+}
+
+async function humanMove(from, to, moves) {
+  let promotion;
+  if (moves.some((m) => m.promotion)) {
+    promotion = await sheet({
+      title: 'Elige la nueva pieza',
+      actions: [{ label: 'Reina', value: 'q', primary: true }, { label: 'Torre', value: 'r' }, { label: 'Alfil', value: 'b' }, { label: 'Caballo', value: 'n' }],
+    });
+    if (!promotion) return;
+  }
+  await play({ from, to, promotion });
+}
+
+async function play(mv) {
+  const board = app.current.board;
+  const m = g.chess.move(mv);
+  busy = true;
+  selected = null;
+  clearTargets();
+  refresh(`${m.san}`);
+  try {
+    if (m.flags.includes('k') || m.flags.includes('q')) {
+      const r = m.color === 'w' ? '1' : '8';
+      const [rf, rt] = m.flags.includes('k') ? ['h' + r, 'f' + r] : ['a' + r, 'd' + r];
+      await Promise.all([board.move(m.from, m.to), board.move(rf, rt)]);
+    } else if (m.captured) {
+      const victim = m.flags.includes('e') ? m.to[0] + m.from[1] : m.to;
+      if (settings.duels === 'off') await board.quickCapture(m.from, m.to, victim);
+      else await board.capture(m.from, m.to, victim);
+    } else {
+      await board.move(m.from, m.to);
+    }
+    if (m.promotion) await board.promote(m.to, NAMES[m.promotion]);
+  } catch {
+    // Si la escena cambió a mitad (p. ej. se salió al menú), se reconstruye desde la posición.
+    if (app.mode === 'game') board.setupFen(g.chess.fen());
+  }
+  if (app.mode !== 'game' || app.current.board !== board) return;
+  busy = false;
+  afterMove();
+}
+
+function afterMove() {
+  const c = g.chess;
+  if (c.isGameOver()) return finish();
+  if (g.vs === 'friend' && settings.flip) app.setYaw(viewYawFor(c.turn()));
+  refresh();
+  if (isAiTurn()) askAi();
+}
+
+function askAi() {
+  worker ??= new Worker(new URL('../ai.worker.js', import.meta.url), { type: 'module' });
+  const token = ++thinkingToken;
+  busy = true;
+  refresh();
+  const started = performance.now();
+  worker.onmessage = async ({ data }) => {
+    if (token !== thinkingToken || app.mode !== 'game') return;
+    const wait = Math.max(0, 650 - (performance.now() - started));
+    await new Promise((r) => setTimeout(r, wait));
+    if (token !== thinkingToken) return;
+    const legal = g.chess.moves({ verbose: true });
+    const mv = data && legal.find((m) => m.from === data.from && m.to === data.to && (m.promotion ?? null) === (data.promotion ?? null));
+    await play(mv ?? legal[Math.floor(Math.random() * legal.length)]);
+  };
+  worker.postMessage({ fen: g.chess.fen(), level: g.level });
+}
+
+function undo() {
+  if (busy || g.over) return;
+  const c = g.chess;
+  c.undo();
+  if (g.vs === 'ai' && c.turn() !== g.human && c.history().length) c.undo();
+  thinkingToken++;
+  const board = app.current.board;
+  board.setupFen(c.fen());
+  selected = null;
+  clearTargets();
+  if (g.vs === 'friend' && settings.flip) app.setYaw(viewYawFor(c.turn()));
+  refresh();
+  if (isAiTurn()) askAi();
+}
+
+async function resign() {
+  if (g.over) return;
+  const who = g.vs === 'ai' ? g.human : g.chess.turn();
+  const ok = await sheet({
+    title: '¿Rendirse?',
+    text: g.vs === 'ai' ? 'La máquina ganará la partida.' : `Las ${side(who)} se rinden y ganan las ${side(who === 'w' ? 'b' : 'w')}.`,
+    actions: [{ label: 'Seguir jugando', value: null }, { label: 'Rendirse', value: 'yes', primary: true }],
+  });
+  if (ok !== 'yes') return;
+  thinkingToken++;
+  busy = false;
+  finish({ resigned: who });
+}
+
+// ---------- Final ----------
+function finish({ resigned } = {}) {
+  const c = g.chess;
+  let title, text, winner = null;
+  if (resigned) { winner = resigned === 'w' ? 'b' : 'w'; title = 'Rendición'; }
+  else if (c.isCheckmate()) { winner = c.turn() === 'w' ? 'b' : 'w'; title = '¡Jaque mate!'; }
+  else if (c.isStalemate()) title = 'Tablas por ahogado';
+  else if (c.isThreefoldRepetition()) title = 'Tablas por repetición';
+  else if (c.isInsufficientMaterial()) title = 'Tablas: no queda material para ganar';
+  else title = 'Tablas';
+
+  let coins;
+  if (g.vs === 'ai') {
+    if (!winner) { coins = 50; text = 'Nadie gana esta vez.'; }
+    else if (winner === g.human) { coins = REWARD[g.level]; text = `Has ganado a la máquina en nivel ${LEVEL[g.level]}.`; }
+    else { coins = 20; text = 'La máquina se lleva la partida.'; }
+  } else {
+    coins = 30;
+    text = winner ? `Ganan las ${side(winner)}.` : 'Nadie gana esta vez.';
+  }
+  g.over = true;
+  g.result = winner ? `Ganan las ${side(winner)}` : title;
+  addCoins(coins);
+  renderCoins();
+  refresh();
+  setTimeout(async () => {
+    const next = await sheet({
+      title,
+      text: `${text} Ganas ${fmt(coins)} monedas; ahora tienes ${fmt(store.coins)}.`,
+      actions: [{ label: 'Ver el tablero', value: null }, { label: 'Volver al menú', value: 'menu' }, { label: 'Jugar otra', value: 'again', primary: true }],
+    });
+    if (next === 'again') app.show('game', { data: { vs: g.vs, level: g.level, human: g.human } });
+    else if (next === 'menu') app.show('menu');
+    else toast('Partida terminada. Usa Menú para salir.');
+  }, 900);
+}

@@ -45,15 +45,77 @@ export class Board {
     return g;
   }
 
-  setup() {
+  setup(list = START) {
     for (const p of this.pieces.values()) this.scene.remove(p);
     this.pieces.clear();
-    for (const [sq, type, color] of START) {
+    for (const [sq, type, color] of list) {
       const p = this.makePiece(type, color);
       p.position.copy(squarePos(sq));
       this.scene.add(p);
       this.pieces.set(sq, p);
     }
+  }
+
+  // Posición a partir de un FEN (la parte de las piezas).
+  setupFen(fen) {
+    const names = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+    const list = [];
+    fen.split(' ')[0].split('/').forEach((row, i) => {
+      let f = 0;
+      for (const ch of row) {
+        if (/\d/.test(ch)) { f += Number(ch); continue; }
+        list.push([`${'abcdefgh'[f]}${8 - i}`, names[ch.toLowerCase()], ch === ch.toUpperCase() ? 'white' : 'black']);
+        f++;
+      }
+    });
+    this.setup(list);
+  }
+
+  squareOf(group) {
+    for (const [sq, p] of this.pieces) if (p === group) return sq;
+    return null;
+  }
+
+  // Coronación: el peón se convierte en la pieza elegida con un destello.
+  async promote(sq, type) {
+    const old = this.pieces.get(sq);
+    const color = old.userData.color;
+    const np = this.makePiece(type, color);
+    np.position.copy(squarePos(sq));
+    np.scale.setScalar(0.001);
+    this.scene.add(np);
+    this.kit.flash?.(np.position.clone().setY(1), color, 1.2);
+    burst(this.scene, this.clock, { origin: np.position.clone().setY(0.7), color: this.kit.spark[color], count: 90, speed: 2.5, up: 2.5, life: 1, size: this.kit.sparkSize, square: this.style.mode === 'voxel' });
+    await Promise.all([
+      this.clock.tween(0.25, (t) => old.scale.setScalar(Math.max(0.001, 1 - t)), ease.in),
+      this.clock.tween(0.5, (t) => np.scale.setScalar(Math.max(0.001, t)), ease.outBack),
+    ]);
+    this.scene.remove(old);
+    this.pieces.set(sq, np);
+  }
+
+  // Captura sin duelo: la pieza rival estalla y la otra ocupa su sitio.
+  async quickCapture(from, to, victimSq) {
+    const tgt = this.pieces.get(victimSq);
+    const frag = this.kit.fragment[tgt.userData.color];
+    const b = squarePos(victimSq);
+    const att = this.pieces.get(from);
+    const dir = b.clone().sub(squarePos(from)).setY(0).normalize();
+    this.scene.remove(tgt);
+    this.pieces.delete(victimSq);
+    shatter(this.scene, this.clock, { geometry: frag.geometry, material: frag.material, points: this.fragmentPoints(tgt, b), origin: b, push: dir, scale: frag.scale ?? 1 });
+    burst(this.scene, this.clock, { origin: b.clone().setY(0.6), color: this.kit.impact[att.userData.color], count: 80, speed: 4, up: 2, life: 0.8, size: this.kit.sparkSize, square: this.style.mode === 'voxel' });
+    this.shake = 0.12;
+    await this.move(from, to);
+  }
+
+  fragmentPoints(tgt, b) {
+    const inner = tgt.userData.inner;
+    if (inner.userData.voxels) {
+      tgt.updateMatrixWorld(true);
+      return inner.userData.voxels.map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(tgt.matrixWorld));
+    }
+    return volumePoints(b, HEIGHT[tgt.userData.type], 0.3, this.kit.fragment[tgt.userData.color].count ?? 70);
   }
 
   async move(from, to) {
@@ -67,12 +129,12 @@ export class Board {
     this.pieces.set(to, p);
   }
 
-  async capture(from, to) {
+  async capture(from, to, victimSq = to) {
     const { clock, scene, kit, style } = this;
     const att = this.pieces.get(from);
-    const tgt = this.pieces.get(to);
+    const tgt = this.pieces.get(victimSq);
     const color = att.userData.color;
-    const a = squarePos(from), b = squarePos(to);
+    const a = squarePos(from), b = squarePos(victimSq), dest = squarePos(to);
     const dir = b.clone().sub(a).setY(0).normalize();
     const reach = 0.96 * kit.warriorScale;
     const stop = b.clone().addScaledVector(dir, -reach);
@@ -123,28 +185,21 @@ export class Board {
     tgt.visible = false;
     const tc = tgt.userData.color;
     const frag = kit.fragment[tc];
-    let pts;
-    const inner = tgt.userData.inner;
-    if (inner.userData.voxels) {
-      tgt.updateMatrixWorld(true);
-      pts = inner.userData.voxels.map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(tgt.matrixWorld));
-    } else {
-      pts = volumePoints(b, HEIGHT[tgt.userData.type], 0.3, frag.count ?? 70);
-    }
+    const pts = this.fragmentPoints(tgt, b);
     shatter(scene, clock, { geometry: frag.geometry, material: frag.material, points: pts, origin: b, push: dir, scale: frag.scale ?? 1 });
     burst(scene, clock, { origin: impact, color: kit.impact[color], count: 140, speed: 5, up: 3, life: 1.1, size: kit.sparkSize * 1.3, square: style.mode === 'voxel' });
     kit.onImpact?.(impact, color);
     scene.remove(tgt);
-    this.pieces.delete(to);
+    this.pieces.delete(victimSq);
 
     await clock.tween(0.5, (t) => { w.pose.lean = 0.18 * (1 - t); w.apply(); });
     await clock.tween(0.35, (t) => { w.pose.arm = 1.2 + (0.35 - 1.2) * t; w.apply(); });
 
     // 6. Ocupa la casilla y vuelve a ser pieza.
-    await clock.tween(0.45, (t) => { w.root.position.lerpVectors(stop, b, t); w.pose.step = t * reach * 4.2; w.apply(); });
-    kit.flash?.(b.clone().setY(1), color, 0.8);
-    burst(scene, clock, { origin: b.clone().setY(0.8), color: kit.spark[color], count: 60, speed: 2, up: 1, life: 0.8, size: kit.sparkSize, square: style.mode === 'voxel' });
-    att.position.copy(b);
+    await clock.tween(0.45, (t) => { w.root.position.lerpVectors(stop, dest, t); w.pose.step = t * reach * 4.2; w.apply(); });
+    kit.flash?.(dest.clone().setY(1), color, 0.8);
+    burst(scene, clock, { origin: dest.clone().setY(0.8), color: kit.spark[color], count: 60, speed: 2, up: 1, life: 0.8, size: kit.sparkSize, square: style.mode === 'voxel' });
+    att.position.copy(dest);
     att.rotation.y = knightYaw(att.userData.type, color);
     att.visible = true;
     await Promise.all([
