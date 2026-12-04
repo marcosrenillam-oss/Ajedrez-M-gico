@@ -226,16 +226,8 @@ export function buzz(pattern = 20) {
 // ---------- Música generativa por pack ----------
 // Cada pack tiene su escala, timbre y tempo; los acordes y arpegios se improvisan sin repetirse igual.
 const MOODS = {
-  marble: { root: 50, scale: [0, 2, 3, 5, 7, 9, 10], prog: [0, 5, 3, 4], bpm: 64, pad: 'triangle', lead: 'triangle', cut: 1100 },
-  wood: { root: 55, scale: [0, 2, 4, 5, 7, 9, 11], prog: [0, 3, 4, 0], bpm: 76, pad: 'triangle', lead: 'sine', cut: 1400 },
-  voxel: { root: 57, scale: [0, 2, 4, 7, 9], prog: [0, 3, 4, 3], bpm: 108, pad: 'square', lead: 'square', cut: 2400, chip: true },
-  jade: { root: 52, scale: [0, 2, 4, 7, 9], prog: [0, 2, 3, 1], bpm: 60, pad: 'sine', lead: 'triangle', cut: 1300 },
-  candy: { root: 60, scale: [0, 2, 4, 5, 7, 9, 11], prog: [0, 5, 3, 4], bpm: 96, pad: 'triangle', lead: 'square', cut: 2200 },
-  ice: { root: 54, scale: [0, 2, 4, 6, 7, 9, 11], prog: [0, 4, 5, 2], bpm: 58, pad: 'sine', lead: 'sine', cut: 2600 },
-  arcane: { root: 49, scale: [0, 1, 4, 5, 7, 8, 10], prog: [0, 1, 5, 4], bpm: 62, pad: 'sawtooth', lead: 'triangle', cut: 800 },
-  lava: { root: 45, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 5, 6, 4], bpm: 70, pad: 'sawtooth', lead: 'sawtooth', cut: 700 },
-  spectral: { root: 47, scale: [0, 2, 3, 6, 7, 8, 11], prog: [0, 5, 1, 4], bpm: 54, pad: 'sine', lead: 'triangle', cut: 900 },
-  neon: { root: 52, scale: [0, 2, 3, 5, 7, 8, 10], prog: [0, 5, 2, 6], bpm: 100, pad: 'sawtooth', lead: 'square', cut: 1800, chip: true },
+  // Infierno: modo frigio, graves de sierra y tempo lento.
+  infierno: { root: 45, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 5, 6, 4], bpm: 68, pad: 'sawtooth', lead: 'sawtooth', cut: 700 },
 };
 
 const midi = (n) => 440 * 2 ** ((n - 69) / 12);
@@ -281,7 +273,7 @@ function schedule() {
 
 export function playMusic(themeId) {
   if (!init()) return;
-  const mood = MOODS[themeId] ?? MOODS.marble;
+  const mood = MOODS[themeId] ?? MOODS.infierno;
   if (music.mood === mood) return;
   music.mood = mood;
   music.step = 0;

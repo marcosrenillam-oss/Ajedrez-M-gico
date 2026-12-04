@@ -1,48 +1,36 @@
 # Ajedrez Mágico
 
-Ajedrez en 3D donde cada captura es un duelo: la pieza se transforma en su guerrero
-y derrota a la rival, que estalla en pedazos. Cada pieza tiene su guerrero y su ataque
-(`src/core/units.js` y `src/core/duel.js`), hechos del material del pack equipado:
+Ajedrez en 3D para el navegador (iPhone, Android, PC, Mac y Chromebook), instalable como app (PWA) y a pantalla completa.
 
-| Pieza | Guerrero | Ataque |
-| --- | --- | --- |
-| Peón | Soldado con espada y escudo | Tajo por encima de la cabeza |
-| Caballo | Jinete con lanza | El caballo se encabrita y salta sobre la rival |
-| Alfil | Arquero encapuchado | Dispara una flecha desde su casilla |
-| Torre | Coloso de piedra almenado | Salta y aplasta con los dos puños |
-| Dama | Hechicera con báculo | Levita y lanza un hechizo |
-| Rey | Rey con corona y espadón | Giro con el espadón y mandoble final |
+## Qué hay ahora
 
-Estilo principal: **Mármol**. El resto son **packs cosméticos** de la tienda; al equipar uno
-cambia todo (tablero, piezas, caballeros, efectos, escenario y letra de la interfaz):
+- **Portada**: el tablero del pack girando despacio y un menú en casillas: Jugar contra la máquina, Con un amigo, Colección, Tienda (próximamente) y Ajustes.
+- **Pack Infierno**: tablero, piezas y rey animado hechos con Meshy + Mixamo. Escenario generado por código: cielo de brasas, cordilleras, mar de lava y ascuas.
+- **Colección**: set completo (también desde arriba), tablero con los dos bandos, rey con y sin peana con sus animaciones (caminar, correr, patada) y una partida simulada.
+- **Partida**: reglas completas (chess.js), máquina en un worker con tres niveles, arrastrar o tocar para mover, partida guardada a medias, sonido y vibración.
+- **Capturas**: el rey se convierte en el guerrero animado, camina, da la patada y vuelve a ser pieza. El resto de piezas saltan sobre su rival, que estalla en fuego y roca.
+- Los dos bandos usan las mismas piezas; el rival lleva el color girado a azul. La torre es provisional hasta tener su modelo.
 
-| Pack | Precio |
+## Modelos
+
+Los GLB del pack están en `public/packs/infierno/`, optimizados con `@gltf-transform/cli` (meshopt + texturas WebP):
+
+| Archivo | Contenido |
 | --- | --- |
-| Mármol | de serie |
-| Madera | 600 |
-| Vóxel | 800 |
-| Jade | 900 |
-| Caramelo | 900 |
-| Hielo | 1.200 |
-| Arcano | 1.500 |
-| Volcán | 1.500 |
-| Espectral | 1.800 |
-| Neón | 2.000 |
+| `board.glb` | Tablero |
+| `pieces.glb` | Set separado en piezas: `king`, `queen`, `bishop`, `knight`, `pawn1`…`pawn5` |
+| `king.glb` | Rey con peana (pieza del tablero) |
+| `king-anim.glb` | Rey sin peana con esqueleto de Mixamo: `Walking`, `Running`, `Spartan_Kick` |
 
-Se empieza con 1.500 monedas. Monedas, packs comprados y pack equipado se guardan en el
-dispositivo (`localStorage`). Cada pack vive en `src/styles/<id>.js` y se registra en
-`src/styles/index.js`; sus miniaturas están en `public/thumbs/`.
+Para separar un modelo con varias piezas juntas: `tools/split.py` busca las piezas sueltas, `tools/writesplit.py` las nombra y `tools/separar_piezas.py` deja cada una con sus propios vértices, centrada en su peana.
 
-- Web app instalable (PWA): pantalla completa, sin zoom, icono propio, vertical y horizontal.
-- Portada-tablero: Jugar (máquina en 3 niveles), Con un amigo, Tienda, Colección y Ajustes.
-- Se juega tocando o arrastrando las piezas. La partida a medias se guarda y se retoma desde la portada.
-- Sonido sintetizado en el navegador (`src/core/audio.js`): efectos, música propia de cada pack y vibración.
-- Three.js + Vite, sin servidor.
+## Desarrollo
 
 ```bash
 npm install
-npm run dev      # desarrollo (abre también desde el móvil en la misma red)
-npm run build    # genera dist/
+npm run dev
 ```
 
-Trucos de pruebas: `?style=<id>` abre un pack directamente, `?thumb=1` oculta la interfaz (así se generan las miniaturas) y `?nosplash` salta la pantalla de carga.
+```bash
+npm run build
+```

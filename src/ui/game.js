@@ -1,16 +1,15 @@
 // Partida de ajedrez: reglas, turnos, marcas en el tablero, máquina y final de partida.
 import * as THREE from 'three';
 import { Chess } from 'chess.js';
-import { squarePos } from '../core/pieces.js';
-import { store, settings, addCoins } from '../store.js';
-import { app, $, sheet, toast, renderCoins, fmt } from '../app.js';
+import { squarePos } from '../core/squares.js';
+import { settings } from '../store.js';
+import { app, $, sheet, toast } from '../app.js';
 import { sfx, buzz } from '../core/audio.js';
 
 const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const GLYPH = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const LEVEL = { easy: 'fácil', normal: 'normal', hard: 'difícil' };
-const REWARD = { easy: 100, normal: 150, hard: 250 };
 
 let g = null; // { chess, vs, level, human, over }
 let busy = false;
@@ -37,7 +36,7 @@ function persist() {
 }
 const canPlay = () => g && !g.over && !busy && !isAiTurn();
 
-const side = (c) => (c === 'w' ? 'blancas' : 'negras');
+const side = (c) => app.pack.sides[c].name;
 const isAiTurn = () => g.vs === 'ai' && g.chess.turn() !== g.human;
 
 export function init() {
@@ -66,7 +65,11 @@ export function enter(board, data) {
   thinkingToken++;
   worker ??= new Worker(new URL('../ai.worker.js', import.meta.url), { type: 'module' });
   board.setupFen(g.chess.fen());
-  board.timeScale = settings.duels === 'fast' ? 1.9 : 1;
+  board.timeScale = settings.duels === 'fast' ? 1.8 : 1;
+  board.animated = settings.duels !== 'off';
+  board.silent = false;
+  board.cinematic = false;
+  app.view = app.boardView('game');
   buildMarks(board);
   app.setYaw(viewYawFor(g.chess.turn()), true);
   $('#hud').hidden = false;
@@ -89,7 +92,7 @@ function leaveGame() {
   sfx('tap');
   persist();
   if (!g.over && g.chess.history().length > 0) toast('Partida guardada. Puedes seguirla desde el menú.');
-  app.show('menu');
+  app.show('home');
 }
 
 // ---------- Marcas sobre el tablero ----------
@@ -160,7 +163,7 @@ function captured() {
 }
 
 function playerName(c) {
-  if (g.vs === 'friend') return c === 'w' ? 'Blancas' : 'Negras';
+  if (g.vs === 'friend') return app.pack.sides[c].label;
   return c === g.human ? 'Tú' : `Máquina (${LEVEL[g.level]})`;
 }
 
@@ -223,7 +226,7 @@ export function press({ square }) {
 export function drag(point, square) {
   if (!dragPiece || !point) return;
   const x = THREE.MathUtils.clamp(point.x, -4.2, 4.2), z = THREE.MathUtils.clamp(point.z, -4.2, 4.2);
-  dragPiece.position.set(x, 0.45, z);
+  dragPiece.position.set(x, 0.5, z);
   const ok = square && selected && legalTo(selected, square).length;
   if (ok) place(marks.hover, square, 0.016);
   else marks.hover.visible = false;
@@ -378,13 +381,11 @@ function finish({ resigned } = {}) {
   else if (c.isInsufficientMaterial()) title = 'Tablas: no queda material para ganar';
   else title = 'Tablas';
 
-  let coins;
   if (g.vs === 'ai') {
-    if (!winner) { coins = 50; text = 'Nadie gana esta vez.'; }
-    else if (winner === g.human) { coins = REWARD[g.level]; text = `Has ganado a la máquina en nivel ${LEVEL[g.level]}.`; }
-    else { coins = 20; text = 'La máquina se lleva la partida.'; }
+    if (!winner) text = 'Nadie gana esta vez.';
+    else if (winner === g.human) text = `Has ganado a la máquina en nivel ${LEVEL[g.level]}.`;
+    else text = 'La máquina se lleva la partida.';
   } else {
-    coins = 30;
     text = winner ? `Ganan las ${side(winner)}.` : 'Nadie gana esta vez.';
   }
   g.over = true;
@@ -393,19 +394,16 @@ function finish({ resigned } = {}) {
   const won = g.vs === 'friend' ? !!winner : winner === g.human;
   sfx(!winner ? 'draw_game' : won ? 'win' : 'lose');
   buzz(won ? [30, 60, 30, 60, 80] : [60]);
-  setTimeout(() => sfx('coin'), 900);
-  addCoins(coins);
-  renderCoins();
   refresh();
   setTimeout(async () => {
     const next = await sheet({
       title,
-      text: `${text} Ganas ${fmt(coins)} monedas; ahora tienes ${fmt(store.coins)}.`,
+      text,
       actions: [{ label: 'Ver el tablero', value: null }, { label: 'Volver al menú', value: 'menu' }, { label: 'Jugar otra', value: 'again', primary: true }],
     });
     sfx('tap');
     if (next === 'again') app.show('game', { data: { vs: g.vs, level: g.level, human: g.human } });
-    else if (next === 'menu') app.show('menu');
+    else if (next === 'menu') app.show('home');
     else toast('Partida terminada. Usa Menú para salir.');
   }, 900);
 }

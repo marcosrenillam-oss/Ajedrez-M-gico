@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Ajedrez Mágico</title>
-    <meta name="description" content="Ajedrez en 3D donde cada captura es un duelo: la pieza se convierte en caballero y derrota a su rival." />
-    <meta name="theme-color" content="#110d0a" />
+    <meta name="description" content="Ajedrez en 3D con packs de piezas que cobran vida al capturar." />
+    <meta name="theme-color" content="#140403" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -17,47 +17,70 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <style>
       /* Pantalla de carga: va aquí para verse antes de que cargue el juego. */
-      html, body { margin: 0; height: 100%; background: #0d0a08; }
+      html, body { margin: 0; height: 100%; background: #140403; }
       .splash { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-        background: radial-gradient(120% 80% at 50% 40%, #2a1c12 0%, #120c08 55%, #070504 100%); color: #f1e6d2; cursor: pointer;
+        background: radial-gradient(120% 80% at 50% 70%, #4a0f06 0%, #1a0504 50%, #070202 100%); color: #f7e7da; cursor: pointer;
         font-family: 'Cormorant Garamond', Georgia, serif; transition: opacity .45s ease, transform .45s ease; -webkit-user-select: none; user-select: none; }
-      .splash img { width: min(30vw, 30vh, 132px); height: auto; border-radius: 22%; box-shadow: 0 10px 50px rgba(212,163,76,.35); animation: sp-float 3s ease-in-out infinite; }
+      .splash img { width: min(30vw, 30vh, 132px); height: auto; border-radius: 22%; box-shadow: 0 10px 50px rgba(255,106,26,.35); animation: sp-float 3s ease-in-out infinite; }
       .splash h1 { margin: 0; font-weight: 600; font-size: clamp(2rem, 7vw, 3.2rem); letter-spacing: .02em; text-shadow: 0 2px 20px rgba(0,0,0,.6); }
       .splash .bar { width: min(56vw, 240px); height: 3px; border-radius: 3px; background: rgba(241,230,210,.15); overflow: hidden; }
-      .splash .bar i { display: block; height: 100%; width: 40%; background: #d4a34c; border-radius: 3px; animation: sp-load 1.1s ease-in-out infinite; }
-      .splash button { font: inherit; font-size: 1.25rem; color: #140e08; background: #d4a34c; border: 0; border-radius: 99px; padding: 12px 30px; min-height: 48px;
+      .splash .bar i { display: block; height: 100%; width: 100%; background: #ff7a2a; border-radius: 3px; transform: scaleX(0.02); transform-origin: left; transition: transform .25s ease; }
+      .splash .msg { margin: 0; max-width: 28ch; text-align: center; font: 500 1rem/1.4 system-ui, sans-serif; color: #c79f8a; min-height: 1.4em; }
+      .splash button { font: inherit; font-size: 1.25rem; color: #1a0604; background: #ff7a2a; border: 0; border-radius: 99px; padding: 12px 30px; min-height: 48px;
         opacity: 0; transform: translateY(6px); transition: opacity .3s ease, transform .3s ease; pointer-events: none; }
-      .splash.ready .bar { opacity: 0; height: 0; transition: opacity .2s; }
+      .splash.ready .bar, .splash.ready .msg { opacity: 0; height: 0; min-height: 0; transition: opacity .2s; }
       .splash.ready button { opacity: 1; transform: none; pointer-events: auto; animation: sp-pulse 1.6s ease-in-out infinite; }
       .splash.out { opacity: 0; transform: scale(1.04); pointer-events: none; }
       @keyframes sp-load { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
       @keyframes sp-float { 50% { transform: translateY(-6px); } }
-      @keyframes sp-pulse { 50% { box-shadow: 0 0 0 10px rgba(212,163,76,0); } 0%, 100% { box-shadow: 0 0 0 0 rgba(212,163,76,.45); } }
+      @keyframes sp-pulse { 50% { box-shadow: 0 0 0 10px rgba(255,122,42,0); } 0%, 100% { box-shadow: 0 0 0 0 rgba(255,122,42,.45); } }
       @media (prefers-reduced-motion: reduce) { .splash *, .splash { animation: none !important; } }
     </style>
   </head>
-  <body data-style="marble">
+  <body>
     <div id="splash" class="splash" role="dialog" aria-label="Ajedrez Mágico">
       <img src="./icons/icon.svg" alt="" width="132" height="132" />
       <h1>Ajedrez Mágico</h1>
-      <div class="bar" aria-hidden="true"><i></i></div>
+      <div class="bar" aria-hidden="true"><i id="splashBar"></i></div>
+      <p id="splashMsg" class="msg" role="status">Cargando el pack Infierno…</p>
       <button id="splashGo" type="button">Toca para jugar</button>
     </div>
     <canvas id="c" aria-label="Tablero de ajedrez en 3D"></canvas>
 
     <header class="top">
       <div class="tools">
-        <div class="coins" title="Tus monedas">
-          <svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9 8.5h4.2a2.3 2.3 0 0 1 0 4.6H9.6M9 15.5h5.2" /></svg>
-          <span id="coins">0</span><span class="sr">monedas</span>
-        </div>
         <button id="fs" class="tool" type="button" aria-label="Pantalla completa" title="Pantalla completa">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
       </div>
     </header>
 
-    <div id="menuLabels" class="mlabels" hidden></div>
+    <nav id="home" class="home" aria-label="Menú principal" data-dock hidden>
+      <button class="tile main" type="button" data-go="ai"><span class="glyph" aria-hidden="true">&#9818;&#xFE0E;</span><span class="tl">Jugar</span><span class="ts">contra la máquina</span></button>
+      <button class="tile dark" type="button" data-go="friend"><span class="glyph" aria-hidden="true">&#9822;&#xFE0E;</span><span class="tl">Con un amigo</span></button>
+      <button class="tile light" type="button" data-go="collection"><span class="glyph" aria-hidden="true">&#9820;&#xFE0E;</span><span class="tl">Colección</span></button>
+      <button class="tile light" type="button" data-go="shop"><span class="glyph" aria-hidden="true">&#9819;&#xFE0E;</span><span class="tl">Tienda</span></button>
+      <button class="tile dark" type="button" data-go="settings"><span class="glyph" aria-hidden="true">&#9821;&#xFE0E;</span><span class="tl">Ajustes</span></button>
+    </nav>
+
+    <section id="coll" class="coll" aria-labelledby="collTitle" data-dock hidden>
+      <div class="coll-head">
+        <button id="cBack" class="tool" type="button" aria-label="Volver al menú">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <h2 id="collTitle">Colección</h2>
+        <span class="packname">Infierno</span>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Qué ver">
+        <button type="button" role="tab" data-view="set">Set</button>
+        <button type="button" role="tab" data-view="board">Tablero</button>
+        <button type="button" role="tab" data-view="king">Rey</button>
+        <button type="button" role="tab" data-view="sim">Partida</button>
+      </div>
+      <div id="cExtra" class="extra"></div>
+      <p id="cNote" class="note"></p>
+    </section>
+
 
     <section id="hud" class="hud" data-dock hidden>
       <div id="pTop" class="player" data-dock><span class="pdot" aria-hidden="true"></span><span class="pname"></span><span class="pcaps"></span></div>
@@ -73,23 +96,6 @@
       </div>
     </section>
 
-    <section id="shop" class="shop" aria-labelledby="shopTitle" data-dock hidden>
-      <div class="shop-head">
-        <h2 id="shopTitle">Tienda de packs</h2>
-        <button id="closeShop" class="tool" type="button" aria-label="Cerrar la tienda">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-        </button>
-      </div>
-      <p class="shop-note">Cada pack cambia el tablero, las piezas, los caballeros y el escenario. Toca uno para verlo en directo.</p>
-      <div class="cards" role="listbox" aria-label="Packs"></div>
-      <div class="shop-foot">
-        <div class="sel">
-          <h3 id="selName"></h3>
-          <p id="selBlurb"></p>
-        </div>
-        <button id="action" class="action" type="button">Equipar</button>
-      </div>
-    </section>
 
     <div id="sheet" class="sheet" hidden>
       <div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">

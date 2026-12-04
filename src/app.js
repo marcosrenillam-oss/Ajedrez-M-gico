@@ -1,15 +1,6 @@
 // Estado compartido entre pantallas y pequeñas utilidades de interfaz.
-import { store } from './store.js';
-
 export const app = {};
 export const $ = (s, el = document) => el.querySelector(s);
-
-export const coinSvg = '<svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9 8.5h4.2a2.3 2.3 0 0 1 0 4.6H9.6M9 15.5h5.2" /></svg>';
-export const fmt = (n) => n.toLocaleString('es-ES');
-
-export function renderCoins() {
-  $('#coins').textContent = fmt(store.coins);
-}
 
 let toastT;
 export function toast(msg) {
