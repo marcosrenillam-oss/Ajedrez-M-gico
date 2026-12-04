@@ -216,6 +216,9 @@ body[data-mode='game'] .top { display: none; }
   background: transparent; color: var(--fg); font-size: 0.95rem;
 }
 .chip.on { background: var(--fg); color: var(--ink); border-color: transparent; }
+.chips { display: flex; gap: 6px; width: 100%; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.chips::-webkit-scrollbar { display: none; }
+.chips .chip { flex: 0 0 auto; padding: 0 12px; border-radius: 8px; }
 .note { font-size: 0.88rem; line-height: 1.4; color: var(--dim); }
 @media (orientation: landscape) and (min-width: 640px) {
   .coll {

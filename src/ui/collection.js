@@ -5,15 +5,25 @@ import { sfx } from '../core/audio.js';
 
 const VIEWS = {
   set: 'El set completo tal como lo diseñaste. Arrastra para girarlo.',
-  board: 'El tablero con las piezas de los dos bandos. Las azules son las mismas piezas con el color girado. La torre es provisional hasta que tengas su modelo.',
-  king: 'El rey con peana (pieza del tablero) y sin peana, rigueado y animado.',
-  sim: 'Partida simulada: el rey camina, patea y se vuelve pieza otra vez. El resto de piezas saltan sobre su rival.',
+  board: 'El tablero de runas con las piezas de los dos bandos. Las azules son las mismas piezas con el color girado.',
+  pieces: 'Cada pieza con su peana (como está en el tablero) y en la forma que toma al moverse.',
+  sim: 'Partida simulada: cada pieza se transforma, se mueve, ataca y vuelve a ser pieza.',
 };
-const CLIPS = [['Walking', 'Caminar'], ['Running', 'Correr'], ['Spartan_Kick', 'Patada']];
+const TYPES = [['king', 'Rey'], ['queen', 'Reina'], ['bishop', 'Alfil'], ['knight', 'Caballo'], ['rook', 'Torre'], ['pawn', 'Peón']];
+const ABOUT = {
+  king: 'Se convierte en guerrero: camina, corre y derriba de una patada.',
+  queen: 'Se convierte en reina infernal: avanza con su paso propio, levanta a su rival sin tocarlo y lo estampa contra el suelo.',
+  bishop: 'Se convierte en hechicero: carga y lanza una bola de fuego desde lejos.',
+  knight: 'Se convierte en jinete sin peana y salta al galope sobre las demás piezas.',
+  rook: 'No tiene animación: crece, se desliza y aplasta a su rival.',
+  pawn: 'Se convierte en demonio: gira con su espada en llamas y golpea.',
+};
+const CLIPS = [['Walking', 'Caminar'], ['Running', 'Correr'], ['attack', 'Ataque']];
 
 let view = 'set';
 let top = false;
-let kingColor = 'white';
+let color = 'white';
+let type = 'king';
 let clipName = 'Walking';
 let stage = null;
 let warrior = null;
@@ -48,7 +58,7 @@ export function enter(board, data) {
   } else {
     stage.add(pedestal());
     if (view === 'set') buildSet(a);
-    else buildKings(a, board);
+    else buildPieces(a, board);
   }
   app.view.top = top;
   app.controls.autoRotate = view !== 'sim';
@@ -101,31 +111,49 @@ function buildSet(a) {
   frame(grp);
 }
 
-function buildKings(a, board) {
-  const S = 1.7;
-  const left = a.kingBase(kingColor);
+function buildPieces(a, board) {
+  const S = 1.5;
+  const left = a.piece(type, color, type === 'pawn' ? 0 : 0);
   left.scale.setScalar(S);
-  left.position.set(-1.25, 0, 0);
-  const w = a.warrior(kingColor);
-  w.root.scale.setScalar(S);
-  w.root.position.set(1.25, 0, 0.1);
-  const mixer = new THREE.AnimationMixer(w.model);
-  warrior = { ...w, mixer };
-  board.clock.every((dt) => { if (warrior?.mixer !== mixer) return false; mixer.update(dt); });
-  stage.add(left, w.root);
-  playClip(clipName);
-  frame(stage, [left, w.root]);
+  left.position.set(-1.1, 0, 0);
+  stage.add(left);
+  const f = a.form(type, color);
+  let right;
+  if (f) {
+    right = f.root;
+    const role = a.roles[type];
+    if (role.warrior) {
+      const mixer = new THREE.AnimationMixer(f.model);
+      warrior = { ...f, mixer };
+      board.clock.every((dt) => { if (warrior?.mixer !== mixer) return false; mixer.update(dt); });
+    } else {
+      warrior = null;
+    }
+  } else {
+    // Sin forma animada: la misma pieza, ya crecida.
+    right = a.piece(type, color);
+    right.userData.grow = a.roles[type]?.grow ?? 1.3;
+    warrior = null;
+  }
+  right.scale.setScalar(S * (right.userData.grow ?? 1));
+  right.position.set(1.1 * (right.userData.grow ?? 1), 0, 0.1);
+  stage.add(right);
+  if (warrior) playClip(warrior.clips[clipName] ? clipName : 'Walking');
+  frame(stage, [left, right]);
 }
 
 function playClip(name) {
   if (!warrior) return;
   clipName = name;
-  const clip = warrior.clips.find((c) => c.name === name);
+  const clip = warrior.clips[name];
   if (!clip) return;
   warrior.mixer.stopAllAction();
   const act = warrior.mixer.clipAction(clip);
   act.reset().setLoop(THREE.LoopRepeat, Infinity).play();
+  if (name === 'attack') act.timeScale = a2speed(warrior.type);
 }
+
+const a2speed = (t) => app.assets.roles[t]?.attack?.speed ?? 1;
 
 // Encaja la cámara en los objetos dados.
 function frame(root, objs = [root]) {
@@ -154,7 +182,7 @@ function render() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-selected', String(on));
   }
-  $('#cNote').textContent = VIEWS[view];
+  $('#cNote').textContent = view === 'pieces' ? `${VIEWS.pieces} ${ABOUT[type]}` : VIEWS[view];
   const extra = $('#cExtra');
   extra.replaceChildren();
   if (view === 'set' || view === 'board') {
@@ -166,11 +194,15 @@ function render() {
       render();
     }));
   }
-  if (view === 'king') {
-    for (const [id, label] of CLIPS) extra.append(button(label, clipName === id, () => { playClip(id); render(); }));
-    extra.append(button(kingColor === 'white' ? 'Ver azul' : 'Ver rojo', false, () => {
-      kingColor = kingColor === 'white' ? 'black' : 'white';
-      app.show('collection', { data: { view: 'king' } });
+  if (view === 'pieces') {
+    const row = document.createElement('div');
+    row.className = 'chips';
+    for (const [id, label] of TYPES) row.append(button(label, type === id, () => { type = id; app.show('collection', { data: { view: 'pieces' } }); }));
+    extra.append(row);
+    if (warrior) for (const [id, label] of CLIPS) extra.append(button(label, clipName === id, () => { playClip(id); render(); }));
+    extra.append(button(color === 'white' ? 'Ver azul' : 'Ver rojo', false, () => {
+      color = color === 'white' ? 'black' : 'white';
+      app.show('collection', { data: { view: 'pieces' } });
     }));
   }
   if (view === 'sim') {

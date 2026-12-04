@@ -56,3 +56,4 @@ export function boxOf(obj) {
   obj.updateMatrixWorld(true);
   return new THREE.Box3().setFromObject(obj);
 }
+

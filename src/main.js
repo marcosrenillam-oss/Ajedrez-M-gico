@@ -69,14 +69,14 @@ function applyShift() {
 app.boardView = (kind) => {
   const bb = app.assets.boardBox;
   const ex = Math.max(-bb.min.x, bb.max.x, -bb.min.z, bb.max.z);
+  const tall = Math.max(...Object.values(app.assets.heights));
   const points = [];
-  if (kind === 'game') {
-    for (const x of [-4.1, 4.1]) for (const z of [-4.1, 4.1]) points.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.9, 1.3, z * 0.9));
-    return { points, target: new THREE.Vector3(), polar: [0.6, 0.76] };
-  }
-  const k = kind === 'home' ? 0.92 : 0.97;
-  for (const x of [-ex * k, ex * k]) for (const z of [-ex * k, ex * k]) points.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.85, 1.5, z * 0.85));
-  return { points, target: new THREE.Vector3(), polar: kind === 'home' ? [0.88, 0.98] : [0.7, 0.92] };
+  // Marco completo a ras de suelo y la cabeza de las piezas de las filas de los extremos.
+  const k = kind === 'game' ? 0.96 : 0.99;
+  for (const x of [-ex * k, ex * k]) for (const z of [-ex * k, ex * k]) points.push(new THREE.Vector3(x, 0, z));
+  for (const x of [-3.6, 3.6]) for (const z of [-3.5, 3.5]) points.push(new THREE.Vector3(x, tall * 0.92, z));
+  const polar = kind === 'game' ? [0.42, 0.74] : kind === 'home' ? [0.88, 0.98] : [0.72, 0.9];
+  return { points, target: new THREE.Vector3(0, 0.25, 0), polar };
 };
 
 const savedCam = new THREE.Vector3();
@@ -319,6 +319,7 @@ window.__ff = async (sec) => {
   ffBusy = false;
 };
 window.__app = app;
+app.THREE = THREE;
 window.__tap = (square) => MODES[app.mode]?.tap?.({ square, object: null });
 window.__drag = (from, to) => {
   const m = MODES[app.mode];
@@ -362,7 +363,8 @@ async function boot() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.45;
-  app.world = buildWorld({ scene, renderer, quality: settings.quality, boardBox: assets.boardBox });
+  app.world = buildWorld({ scene, renderer, quality: settings.quality, boardBox: assets.boardBox, board: assets.board });
+  scene.userData.camera = camera;
   baseObjects = new Set(scene.children);
   // Sube a la GPU antes de enseñar nada, para que el primer giro no dé tirones.
   const first = params.get('view');

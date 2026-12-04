@@ -1,8 +1,10 @@
-// Piezas sobre el tablero y sus animaciones. El rey se convierte en el guerrero animado
-// para caminar y luchar; el resto salta sobre su rival y lo hace estallar en llamas.
+// Piezas sobre el tablero y sus animaciones. Antes de moverse, cada pieza se transforma:
+// rey, alfil y peón en guerreros animados, el caballo en jinete que salta, y la reina y la
+// torre crecen. Después se desplaza, ataca si hay captura y vuelve a ser pieza.
 import * as THREE from 'three';
+import { Chess } from 'chess.js';
 import { START, squarePos } from './squares.js';
-import { ease, burst, shatter, volumePoints, shockwave } from './fx.js';
+import { ease, burst, shatter, volumePoints, shockwave, spriteTexture } from './fx.js';
 import { sfx, buzz } from './audio.js';
 
 const FIRE = '#ff6a1a';
@@ -36,7 +38,7 @@ export class Board {
   get height() { return this.assets.heights; }
 
   makePiece(type, color, sq = 'a1') {
-    const variant = type === 'pawn' ? 'abcdefgh'.indexOf(sq[0]) + (color === 'black' ? 2 : 0) : 0;
+    const variant = type === 'pawn' ? 'abcdefgh'.indexOf(sq[0]) + (color === 'black' ? 1 : 0) : 0;
     const o = this.assets.piece(type, color, variant);
     o.rotation.y = restYaw(color);
     o.userData = { ...o.userData, type, color };
@@ -121,18 +123,47 @@ export class Board {
     if (!this.silent) { sfx('place'); buzz(8); }
   }
 
+  // Si la pieza se arrastró, vuelve a su casilla antes de transformarse.
+  async home(p, sq) {
+    const a = p.position.clone(), b = squarePos(sq);
+    if (a.distanceTo(b) < 0.03) return;
+    await this.clock.tween(0.14, (t) => p.position.lerpVectors(a, b, t), ease.out);
+  }
+
+  role(p) {
+    return this.assets.roles?.[p.userData.type] ?? { grow: 1.3 };
+  }
+
   async move(from, to) {
     const p = this.pieces.get(from);
     this.pieces.delete(from);
     this.pieces.set(to, p);
-    if (p.userData.type === 'king' && this.animated !== false) return this.kingWalk(p, to);
-    return this.slide(p, to);
+    if (this.animated === false) return this.slide(p, to);
+    await this.home(p, from);
+    await this.act(p, to, null);
   }
 
-  capture(from, to, victimSq = to) {
+  async capture(from, to, victimSq = to) {
+    if (this.animated === false) return this.quickCapture(from, to, victimSq);
     const p = this.pieces.get(from);
-    if (p.userData.type === 'king' && this.animated !== false) return this.kingDuel(from, to, victimSq);
-    return this.slam(from, to, victimSq);
+    this.pieces.delete(from);
+    await this.home(p, from);
+    await this.act(p, to, victimSq);
+    this.pieces.set(to, p);
+  }
+
+  // Transformarse → desplazarse → atacar (si hay víctima) → volver a ser pieza.
+  async act(p, to, victimSq) {
+    const role = this.role(p);
+    const goal = squarePos(victimSq ?? to);
+    if (this.cinematic) { this.focus.copy(p.position).lerp(goal, 0.5); this.zoom = victimSq ? 0.55 : 0.62; }
+    try {
+      if (role.warrior) await this.warriorAct(p, to, victimSq, role);
+      else if (role.rider) await this.riderAct(p, to, victimSq);
+      else await this.growAct(p, to, victimSq, role.grow ?? 1.3);
+    } finally {
+      if (this.cinematic) { this.focus.set(0, 0, 0); this.zoom = 1; }
+    }
   }
 
   // Captura sin animación larga: estalla y se ocupa la casilla.
@@ -145,51 +176,220 @@ export class Board {
     await this.slide(p, to);
   }
 
-  // Salta sobre la víctima y cae con fuerza.
-  async slam(from, to, victimSq) {
-    const p = this.pieces.get(from);
-    const a = p.position.clone(), b = squarePos(victimSq), end = squarePos(to);
-    const dir = b.clone().sub(a).setY(0).normalize();
-    const d = Math.hypot(b.x - a.x, b.z - a.z);
-    this.pieces.delete(from);
-    if (this.cinematic) { this.focus.copy(b); this.zoom = 0.62; }
-    if (!this.silent) sfx('whoosh');
-    const up = 1.1 + Math.min(0.8, d * 0.12);
-    await this.clock.tween(0.18, (t) => { p.position.y = a.y + up * 0.35 * t; p.scale.set(1 + t * 0.06, 1 - t * 0.08, 1 + t * 0.06); }, ease.out);
-    await this.clock.tween(Math.min(0.5, 0.28 + d * 0.04), (t) => {
-      p.position.x = a.x + (b.x - a.x) * t;
-      p.position.z = a.z + (b.z - a.z) * t;
-      p.position.y = up * 0.35 + Math.sin(t * Math.PI * 0.85) * up * 0.8 * (1 - t) + 0.05 * (1 - t);
-      p.scale.set(1, 1 + Math.sin(t * Math.PI) * 0.06, 1);
-    }, ease.inOut);
-    p.position.copy(b);
-    this.explode(victimSq, dir);
-    await this.clock.tween(0.16, (t) => { const s = Math.sin(t * Math.PI) * 0.12; p.scale.set(1 + s, 1 - s, 1 + s); });
-    p.scale.setScalar(1);
-    this.pieces.set(to, p);
-    if (!end.equals(b)) await this.slide(p, to);
-    if (this.cinematic) { await this.clock.wait(0.2); this.focus.set(0, 0, 0); this.zoom = 1; }
+  // ---------- Guerreros (rey, alfil y peón) ----------
+  async warriorAct(p, to, victimSq, role) {
+    const W = await this.awaken(p);
+    const end = squarePos(to);
+    const h = this.height[p.userData.type] ?? 1.4;
+    if (victimSq) {
+      const b = squarePos(victimSq);
+      const dir = b.clone().sub(W.root.position).setY(0).normalize();
+      const atk = role.attack;
+      if (atk.kind === 'ranged') {
+        await this.turn(W, yawTo(W.root.position, b), 0.2);
+        await this.strike(W, atk, () => this.fireball(W, b, dir, victimSq));
+      } else if (atk.kind === 'lift') {
+        await this.turn(W, yawTo(W.root.position, b), 0.2);
+        await this.liftStrike(W, atk, victimSq, dir);
+      } else {
+        const a = W.root.position;
+        const stand = b.clone().addScaledVector(dir, -(atk.reach ?? 0.8) * Math.max(1, h / 1.6));
+        if (stand.clone().sub(a).dot(dir) > 0.05) await this.walk(W, stand, stand.distanceTo(a) > 2.5);
+        await this.turn(W, yawTo(W.root.position, b), 0.15);
+        await this.strike(W, atk, () => this.explode(victimSq, dir));
+      }
+    }
+    await this.walk(W, end, end.distanceTo(W.root.position) > 2.5);
+    this.anim(W, 'Walking');
+    await this.turn(W, restYaw(p.userData.color), 0.3);
+    await this.petrify(W, to);
   }
 
-  // ---------- El rey cobra vida ----------
-  // La pieza se hunde en fuego y aparece el guerrero animado en su lugar.
+  // Lanza el clip de ataque y llama a `hit` en el momento del golpe.
+  async strike(W, atk, hit) {
+    const speed = atk.speed ?? 1;
+    const act = this.anim(W, 'attack', 0.2, { once: true, speed });
+    if (!this.silent) sfx('charge');
+    const clip = act.getClip();
+    const impact = (clip.userData?.impact ?? clip.duration * 0.5) / speed;
+    await this.clock.wait(impact);
+    if (!this.silent) sfx('whoosh');
+    const r = hit();
+    const rest = Math.max(0.15, clip.duration / speed - impact - 0.2);
+    await Promise.all([r, this.clock.wait(rest)]);
+  }
+
+  // Telequinesis de la reina: agarra a la víctima a distancia, la eleva y la estampa.
+  async liftStrike(W, atk, victimSq, dir) {
+    const speed = atk.speed ?? 1;
+    const act = this.anim(W, 'attack', 0.2, { once: true, speed });
+    const clip = act.getClip();
+    const grip = (clip.userData.grip ?? clip.duration * 0.25) / speed;
+    const impact = (clip.userData.impact ?? clip.duration * 0.7) / speed;
+    if (!this.silent) sfx('charge');
+    await this.clock.wait(grip);
+    const v = this.pieces.get(victimSq);
+    const color = W.piece.userData.color === 'black' ? ICE : FIRE;
+    if (v) {
+      const glow = new THREE.PointLight(color, 10, 3, 1.8);
+      glow.position.y = 0.6;
+      v.add(glow);
+      const base = v.position.clone();
+      const up = 1.1;
+      let last = 0;
+      if (!this.silent) sfx('transform');
+      await this.clock.tween(Math.max(0.3, impact - grip - 0.16), (t, raw) => {
+        v.position.set(base.x + Math.sin(raw * 60) * 0.02 * raw, base.y + up * t, base.z + Math.cos(raw * 47) * 0.02 * raw);
+        v.rotation.z = Math.sin(raw * 9) * 0.06 * raw;
+        if (raw - last > 0.08) {
+          last = raw;
+          burst(this.scene, this.clock, { origin: v.position.clone().setY(v.position.y + 0.3), color, count: 12, speed: 0.6, up: 0.4, life: 0.5, size: 0.11 });
+        }
+      }, ease.out);
+      if (!this.silent) sfx('whoosh');
+      const top = v.position.clone();
+      await this.clock.tween(0.16, (t) => { v.position.lerpVectors(top, base, t); }, ease.in);
+      v.remove(glow);
+    } else {
+      await this.clock.wait(Math.max(0.3, impact - grip));
+    }
+    this.explode(victimSq, dir);
+    await this.clock.wait(Math.max(0.15, clip.duration / speed - impact - 0.2));
+  }
+
+  // Bola de fuego desde la mano del alfil hasta la víctima.
+  async fireball(W, b, dir, victimSq) {
+    const hand = W.model.getObjectByName('mixamorigRightHand');
+    const a = new THREE.Vector3();
+    if (hand) hand.getWorldPosition(a);
+    else a.copy(W.root.position).setY((this.height.bishop ?? 1.5) * 0.7);
+    const color = W.piece.userData.color === 'black' ? ICE : FIRE;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({ color: '#ffe2b0', toneMapped: false }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: spriteTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.scale.setScalar(0.9);
+    ball.add(halo);
+    ball.add(new THREE.PointLight(color, 14, 4, 1.8));
+    ball.position.copy(a);
+    this.scene.add(ball);
+    if (!this.silent) sfx('whoosh');
+    const target = b.clone().setY(0.45);
+    const d = a.distanceTo(target);
+    let last = 0;
+    await this.clock.tween(Math.min(0.75, 0.25 + d * 0.07), (t, raw) => {
+      ball.position.lerpVectors(a, target, t);
+      ball.position.y += Math.sin(raw * Math.PI) * Math.min(1.2, d * 0.15);
+      if (raw - last > 0.06) {
+        last = raw;
+        burst(this.scene, this.clock, { origin: ball.position.clone(), color, count: 10, speed: 0.4, up: 0.6, life: 0.4, size: 0.12 });
+      }
+    }, ease.in);
+    this.scene.remove(ball);
+    ball.geometry.dispose();
+    this.explode(victimSq, dir);
+  }
+
+  // ---------- Caballo: salta al galope ----------
+  async riderAct(p, to, victimSq) {
+    const R = await this.awaken(p);
+    const tilt = R.pivot;
+    const a = R.root.position.clone(), b = squarePos(to);
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    await this.turn(R, yawTo(a, b), 0.22);
+    // Toma impulso.
+    await this.clock.tween(0.16, (t) => { tilt.rotation.x = -0.2 * t; R.root.position.y = -0.04 * t; }, ease.out);
+    if (!this.silent) sfx('whoosh');
+    const up = 0.9 + d * 0.15;
+    await this.clock.tween(0.5 + d * 0.06, (t, raw) => {
+      R.root.position.x = a.x + (b.x - a.x) * t;
+      R.root.position.z = a.z + (b.z - a.z) * t;
+      R.root.position.y = Math.sin(raw * Math.PI) * up;
+      tilt.rotation.x = -0.2 + raw * 0.5;
+      if (this.cinematic) this.focus.lerp(R.root.position, 0.15);
+    }, ease.inOut);
+    R.root.position.y = 0;
+    if (victimSq) {
+      this.explode(victimSq, b.clone().sub(a).setY(0).normalize());
+    } else {
+      burst(this.scene, this.clock, { origin: b.clone().setY(0.05), color: '#6a5248', count: 40, speed: 1.4, up: 0.8, life: 0.6, size: 0.18, additive: false });
+      if (!this.silent) { sfx('impact'); buzz(12); }
+    }
+    // Se encabrita y vuelve a apoyarse.
+    await this.clock.tween(0.2, (t) => { tilt.rotation.x = 0.3 * (1 - t); }, ease.out);
+    await this.clock.tween(0.36, (t) => { tilt.rotation.x = -Math.sin(t * Math.PI) * 0.32; });
+    tilt.rotation.x = 0;
+    await this.turn(R, restYaw(p.userData.color), 0.25);
+    await this.petrify(R, to);
+  }
+
+  // ---------- Reina y torre: crecen ----------
+  async growAct(p, to, victimSq, g) {
+    const glow = p.userData.color === 'black' ? ICE : FIRE;
+    const a = p.position.clone(), b = squarePos(to);
+    burst(this.scene, this.clock, { origin: a.clone().setY(0.3), color: glow, count: 70, speed: 1.6, up: 2.6, life: 0.8, size: 0.14 });
+    shockwave(this.scene, this.clock, { origin: a.clone().setY(0.03), color: glow, radius: 1.2, life: 0.45 });
+    this.flash(a.clone().setY(1), glow, 25, 0.5);
+    if (!this.silent) { sfx('transform'); buzz(15); }
+    await this.clock.tween(0.36, (t) => p.scale.setScalar(1 + (g - 1) * t), ease.outBack);
+    const glide = async (target, lift) => {
+      const s = p.position.clone();
+      const d = Math.hypot(target.x - s.x, target.z - s.z);
+      if (d < 0.02) return;
+      if (!this.silent) sfx('slide');
+      await this.clock.tween(Math.min(1.1, 0.3 + d * 0.11), (t, raw) => {
+        p.position.x = s.x + (target.x - s.x) * t;
+        p.position.z = s.z + (target.z - s.z) * t;
+        p.position.y = s.y + (lift - s.y) * raw + Math.sin(raw * Math.PI) * 0.15;
+        if (this.cinematic) this.focus.lerp(p.position, 0.12);
+      });
+    };
+    if (victimSq) {
+      const v = squarePos(victimSq);
+      const dir = v.clone().sub(a).setY(0).normalize();
+      await glide(v.clone().addScaledVector(dir, -0.35), 0.9);
+      if (!this.silent) sfx('whoosh');
+      const s = p.position.clone();
+      await this.clock.tween(0.14, (t) => { p.position.lerpVectors(s, v, t); }, ease.in);
+      p.position.copy(v);
+      this.explode(victimSq, dir);
+      await this.clock.tween(0.16, (t) => { const k = Math.sin(t * Math.PI) * 0.1; p.scale.set(g * (1 + k), g * (1 - k), g * (1 + k)); });
+      p.scale.setScalar(g);
+      if (!b.equals(v)) await glide(b, 0);
+    } else {
+      await glide(b, 0);
+    }
+    p.position.copy(b);
+    await this.clock.tween(0.3, (t) => p.scale.setScalar(g + (1 - g) * t), ease.inOut);
+    p.scale.setScalar(1);
+    if (!this.silent) { sfx('place'); buzz(8); }
+  }
+
+  // ---------- Transformación ----------
+  // La pieza se hunde en fuego y aparece su forma animada en su lugar.
   async awaken(p) {
     const color = p.userData.color;
-    const w = this.assets.warrior(color);
-    const mixer = new THREE.AnimationMixer(w.model);
-    const actions = Object.fromEntries(w.clips.map((c) => [c.name, mixer.clipAction(c)]));
-    const W = { ...w, mixer, actions, current: null, alive: true, piece: p };
-    this.clock.every((dt) => { if (!W.alive) return false; mixer.update(dt); });
+    const w = this.assets.form(p.userData.type, color);
+    const pivot = new THREE.Group();
+    w.root.add(pivot);
+    pivot.add(w.model);
+    const W = { ...w, pivot, current: null, alive: true, piece: p, actions: {} };
+    if (this.role(p).warrior) {
+      W.mixer = new THREE.AnimationMixer(w.model);
+      W.actions = Object.fromEntries(Object.entries(w.clips).map(([k, c]) => [k, W.mixer.clipAction(c)]));
+      this.clock.every((dt) => { if (!W.alive) return false; W.mixer.update(dt); });
+      this.anim(W, 'Walking', 0);
+    }
     w.root.position.copy(p.position);
     w.root.rotation.y = p.rotation.y;
     w.root.scale.setScalar(0.01);
     this.group.add(w.root);
     const glow = color === 'black' ? ICE : FIRE;
-    burst(this.scene, this.clock, { origin: p.position.clone().setY(0.4), color: glow, count: 70, speed: 1.6, up: 3.2, life: 0.8, size: 0.14 });
-    this.flash(p.position.clone().setY(1), glow, 25, 0.5);
+    const base = p.position.clone();
+    burst(this.scene, this.clock, { origin: base.clone().setY(0.2), color: glow, count: 90, speed: 1.5, up: 3.6, life: 0.85, size: 0.15 });
+    burst(this.scene, this.clock, { origin: base.clone().setY(0.6), color: '#ffd090', count: 40, speed: 2.2, up: 1.5, life: 0.5, size: 0.08 });
+    shockwave(this.scene, this.clock, { origin: base.clone().setY(0.03), color: glow, radius: 1.1, life: 0.45 });
+    this.flash(base.clone().setY(1), glow, 30, 0.55);
     if (!this.silent) { sfx('transform'); buzz(15); }
-    this.anim(W, 'Walking', 0);
-    await this.clock.tween(0.32, (t) => {
+    await this.clock.tween(0.36, (t) => {
       p.scale.set(1 - t * 0.6, Math.max(0.01, 1 - t), 1 - t * 0.6);
       w.root.scale.setScalar(Math.max(0.01, ease.outBack(t)));
     });
@@ -198,7 +398,7 @@ export class Board {
     return W;
   }
 
-  // El guerrero vuelve a ser la pieza con peana en su casilla.
+  // La forma animada vuelve a ser la pieza con peana en su casilla.
   async petrify(W, to) {
     const p = W.piece;
     p.position.copy(squarePos(to));
@@ -215,7 +415,7 @@ export class Board {
     });
     p.scale.setScalar(1);
     W.alive = false;
-    W.mixer.stopAllAction();
+    W.mixer?.stopAllAction();
     this.group.remove(W.root);
     if (!this.silent) { sfx('place'); buzz(10); }
   }
@@ -237,7 +437,7 @@ export class Board {
   async turn(W, yaw, d = 0.22) {
     const y0 = W.root.rotation.y, y1 = shortAngle(y0, yaw);
     if (Math.abs(y1 - y0) < 0.05) return;
-    await this.clock.tween(d, (t) => { W.root.rotation.y = y0 + (y1 - y0) * t; });
+    await this.clock.tween(d * Math.min(1.6, 0.5 + Math.abs(y1 - y0) / 2), (t) => { W.root.rotation.y = y0 + (y1 - y0) * t; });
   }
 
   async walk(W, target, run = false) {
@@ -246,53 +446,15 @@ export class Board {
     if (d < 0.02) return;
     this.anim(W, run ? 'Running' : 'Walking');
     await this.turn(W, yawTo(a, target));
-    const speed = run ? 2.6 : 1.15;
+    const k = (this.height[W.type] ?? 1.5) / 1.5;
+    const speed = W.clips[run ? 'Running' : 'Walking']?.userData?.speed ?? (run ? 2.6 : 1.15) * k;
     let stepT = 0;
     await this.clock.tween(d / speed, (t, raw) => {
       W.root.position.lerpVectors(a, target, raw);
       if (this.cinematic) this.focus.lerp(W.root.position, 0.2);
-      const k = Math.floor((raw * d) / (run ? 0.55 : 0.42));
-      if (k > stepT) { stepT = k; if (!this.silent) sfx('step'); }
+      const n = Math.floor((raw * d) / ((run ? 0.55 : 0.42) * k));
+      if (n > stepT) { stepT = n; if (!this.silent) sfx('step'); }
     }, ease.linear);
-  }
-
-  async kingWalk(p, to) {
-    if (this.cinematic) { this.focus.copy(p.position); this.zoom = 0.6; }
-    const W = await this.awaken(p);
-    const b = squarePos(to);
-    await this.walk(W, b, b.distanceTo(W.root.position) > 2.5);
-    this.anim(W, 'Walking');
-    await this.turn(W, restYaw(p.userData.color), 0.3);
-    await this.petrify(W, to);
-    if (this.cinematic) { this.focus.set(0, 0, 0); this.zoom = 1; }
-  }
-
-  async kingDuel(from, to, victimSq) {
-    const p = this.pieces.get(from);
-    this.pieces.delete(from);
-    if (this.cinematic) { this.focus.copy(p.position); this.zoom = 0.5; }
-    const W = await this.awaken(p);
-    const b = squarePos(victimSq);
-    const a = W.root.position.clone();
-    const dir = b.clone().sub(a).setY(0).normalize();
-    // Se planta a algo menos de una casilla y lanza la patada.
-    const stand = b.clone().addScaledVector(dir, -0.78);
-    if (stand.distanceTo(a) > 0.05) await this.walk(W, stand, stand.distanceTo(a) > 2.5);
-    await this.turn(W, yawTo(W.root.position, b), 0.15);
-    const kick = this.anim(W, 'Spartan_Kick', 0.12, { once: true });
-    if (!this.silent) sfx('charge');
-    const clip = kick.getClip();
-    const hit = kickImpact(clip);
-    await this.clock.wait(hit);
-    if (!this.silent) sfx('whoosh');
-    this.explode(victimSq, dir);
-    await this.clock.wait(Math.max(0.2, clip.duration - hit - 0.25));
-    await this.walk(W, squarePos(to));
-    this.anim(W, 'Walking');
-    await this.turn(W, restYaw(p.userData.color), 0.3);
-    this.pieces.set(to, p);
-    await this.petrify(W, to);
-    if (this.cinematic) { this.focus.set(0, 0, 0); this.zoom = 1; }
   }
 
   // Coronación: el peón se convierte en la pieza elegida con un destello.
@@ -313,40 +475,32 @@ export class Board {
     this.pieces.set(sq, np);
   }
 
-  // Partida simulada para la colección: el rey de cada bando camina y captura.
+
+  // Partida simulada para la colección: todas las piezas se transforman, se mueven y capturan.
   async play() {
     const c = this.clock;
-    const seq = [
-      ['e2', 'e4'], ['f7', 'f5'], ['e4', 'f5', 1], ['g7', 'g6'], ['e1', 'e2'], ['g6', 'f5', 1], ['e2', 'e3'], ['f5', 'f4'],
-      ['e3', 'f4', 1], ['d7', 'd5'], ['f4', 'e5'], ['e7', 'e6'], ['e5', 'd5', 1], ['e8', 'f7'], ['d5', 'c4'], ['f7', 'f6'],
-      ['d1', 'g4'], ['b8', 'c6'], ['g4', 'e6', 1], ['f6', 'e6', 1],
-    ];
     while (c.alive) {
+      const chess = new Chess();
       this.setup();
       await c.wait(0.8);
-      for (const [f, t, x] of seq) {
+      for (const san of DEMO) {
         if (!c.alive) return;
-        await (x ? this.capture(f, t) : this.move(f, t));
-        await c.wait(x ? 0.45 : 0.25);
+        const m = chess.move(san);
+        if (m.flags.includes('k') || m.flags.includes('q')) {
+          const r = m.color === 'w' ? '1' : '8';
+          const [rf, rt] = m.flags.includes('k') ? ['h' + r, 'f' + r] : ['a' + r, 'd' + r];
+          await Promise.all([this.move(m.from, m.to), this.move(rf, rt)]);
+        } else if (m.captured) {
+          await this.capture(m.from, m.to, m.flags.includes('e') ? m.to[0] + m.from[1] : m.to);
+        } else {
+          await this.move(m.from, m.to);
+        }
+        await c.wait(m.captured ? 0.4 : 0.2);
       }
       await c.wait(1.8);
     }
   }
 }
 
-// Momento del golpe: cuando la cadera llega más adelante durante la patada.
-const impactCache = new WeakMap();
-function kickImpact(clip) {
-  if (impactCache.has(clip)) return impactCache.get(clip);
-  let best = clip.duration * 0.45;
-  const tr = clip.tracks.find((t) => /Hips\.position$/.test(t.name));
-  if (tr) {
-    let max = -Infinity;
-    for (let i = 0; i < tr.times.length; i++) {
-      const z = tr.values[i * 3 + 2];
-      if (z > max) { max = z; best = tr.times[i]; }
-    }
-  }
-  impactCache.set(clip, best);
-  return best;
-}
+// Partida de muestra: todas las piezas capturan al menos una vez y hay enroque.
+const DEMO = 'e4 d5 exd5 Qxd5 Nc3 Qa5 Bc4 Nf6 Nf3 Bg4 h3 Bxf3 Qxf3 e6 Bxe6 fxe6 Qxb7 Nbd7 Qxa8+ Ke7 Qxf8+ Kxf8 d4 Qxc3+ bxc3 g6 Bg5 Kg7 Bxf6+ Nxf6 Rb1 Ne4 Rb7 Nxc3 Rxc7+ Kh6 Rxa7 Rf8 O-O Rxf2 Rxf2 Ne2+ Kh2 Nxd4'.split(' ');
