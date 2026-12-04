@@ -465,17 +465,36 @@ export class Board {
     const role = W.role ?? {};
     run = run && !!W.actions.Running;
     const rate = run ? 1 : role.walkRate ?? 1;
-    this.anim(W, run ? 'Running' : 'Walking', 0.18, { speed: rate });
-    await this.turn(W, yawTo(a, target));
+    const act = this.anim(W, run ? 'Running' : 'Walking', 0.18, { speed: rate });
+    // Gira primero si tiene que darse media vuelta; si no, gira mientras arranca.
+    const yaw = yawTo(a, target);
+    const turning = Math.abs(shortAngle(W.root.rotation.y, yaw) - W.root.rotation.y);
+    if (turning > 1.2) {
+      act?.setEffectiveTimeScale(rate * 0.6);
+      await this.turn(W, yaw);
+    } else this.turn(W, yaw, 0.18);
     const k = (this.height[W.type] ?? 1.5) / 1.5;
-    const speed = (W.clips[run ? 'Running' : 'Walking']?.userData?.speed ?? (run ? 2.6 : 1.15) * k) * rate;
+    const vmax = (W.clips[run ? 'Running' : 'Walking']?.userData?.speed ?? (run ? 2.6 : 1.15) * k) * rate;
     const stride = (run ? 0.55 : 0.42) * k * (role.walkRate ? 1.3 : 1);
     const color = W.piece.userData.color === 'black' ? ICE : FIRE;
+    // Perfil de velocidad trapezoidal: arranca y frena suave, y el ritmo de las piernas
+    // sigue a la velocidad real para que los pies no patinen.
+    const ta = Math.min(0.28, d / vmax / 2);
+    const T = d / vmax + ta;
+    const acc = vmax / ta;
+    const dir = new THREE.Vector3(target.x - a.x, 0, target.z - a.z).normalize();
     let stepT = 0;
-    await this.clock.tween(d / speed, (t, raw) => {
-      W.root.position.lerpVectors(a, target, raw);
+    await this.clock.tween(T, (_, raw) => {
+      const t = raw * T;
+      let s, v;
+      if (t < ta) { s = 0.5 * acc * t * t; v = acc * t; }
+      else if (t > T - ta) { const u = T - t; s = d - 0.5 * acc * u * u; v = acc * u; }
+      else { s = vmax * (ta / 2) + vmax * (t - ta); v = vmax; }
+      s = Math.min(d, Math.max(0, s));
+      W.root.position.set(a.x + dir.x * s, a.y + (target.y - a.y) * (s / d), a.z + dir.z * s);
+      act?.setEffectiveTimeScale(rate * Math.max(0.35, v / vmax));
       if (this.cinematic) this.focus.lerp(W.root.position, 0.2);
-      const n = Math.floor((raw * d) / stride);
+      const n = Math.floor(s / stride);
       if (n > stepT) {
         stepT = n;
         if (!this.silent) sfx('step');
@@ -486,6 +505,8 @@ export class Board {
         if (role.trail) burst(this.scene, this.clock, { origin: W.root.position.clone().setY(0.08), color, count: 14, speed: 0.35, up: 0.9, life: 0.7, size: 0.1 });
       }
     }, ease.linear);
+    W.root.position.copy(target);
+    act?.setEffectiveTimeScale(rate);
   }
 
 
