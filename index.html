@@ -24,10 +24,14 @@
         <img src="./icons/icon.svg" alt="" width="40" height="40" />
         <div>
           <h1>Ajedrez Mágico</h1>
-          <p>Elige cómo quieres que se vea el juego</p>
+          <p>Arrastra para girar el tablero</p>
         </div>
       </div>
       <div class="tools">
+        <div class="coins" title="Tus monedas">
+          <svg class="coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9 8.5h4.2a2.3 2.3 0 0 1 0 4.6H9.6M9 15.5h5.2" /></svg>
+          <span id="coins">0</span><span class="sr">monedas</span>
+        </div>
         <button id="replay" class="tool" type="button" aria-label="Repetir la partida" title="Repetir la partida">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.6h4.6" /></svg>
         </button>
@@ -37,11 +41,34 @@
       </div>
     </header>
 
-    <nav class="styles" aria-label="Estilo visual">
-      <p id="blurb" class="blurb"></p>
-      <div class="options" role="radiogroup" aria-label="Estilo visual"></div>
-      <p class="hint">Arrastra sobre el tablero para girarlo.</p>
-    </nav>
+    <div class="dock">
+      <button id="openShop" class="shop-btn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8Z" /><path d="M9 8V6.5a3 3 0 0 1 6 0V8" /></svg>
+        Tienda
+      </button>
+      <p class="equipped">Pack equipado: <b id="eqName">Mármol</b></p>
+    </div>
+
+    <section id="shop" class="shop" aria-labelledby="shopTitle" hidden>
+      <div class="shop-head">
+        <h2 id="shopTitle">Tienda de packs</h2>
+        <button id="closeShop" class="tool" type="button" aria-label="Cerrar la tienda">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <p class="shop-note">Cada pack cambia el tablero, las piezas, los caballeros y el escenario. Toca uno para verlo en directo.</p>
+      <div class="cards" role="listbox" aria-label="Packs"></div>
+      <div class="shop-foot">
+        <div class="sel">
+          <h3 id="selName"></h3>
+          <p id="selBlurb"></p>
+        </div>
+        <button id="action" class="action" type="button">Equipar</button>
+        <button id="devCoins" class="dev" type="button">Sumar 1.000 monedas de prueba</button>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="./src/main.js"></script>
   </body>
