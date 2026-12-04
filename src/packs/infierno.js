@@ -11,7 +11,8 @@ export const INFIERNO = {
   id: 'infierno',
   name: 'Infierno',
   blurb: 'Demonios de roca y lava sobre un tablero sujeto por garras. El rey camina y lucha.',
-  files: {
+  // Una compilación puede apuntar a otras direcciones con VITE_INFIERNO_FILES (JSON).
+  files: import.meta.env.VITE_INFIERNO_FILES ? JSON.parse(import.meta.env.VITE_INFIERNO_FILES) : {
     board: BASE + 'board.glb',
     pieces: BASE + 'pieces.glb',
     king: BASE + 'king.glb',
