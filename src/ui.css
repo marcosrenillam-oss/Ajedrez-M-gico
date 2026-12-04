@@ -21,7 +21,7 @@ html, body {
   overscroll-behavior: none; touch-action: manipulation;
 }
 body { position: fixed; inset: 0; }
-#c { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; touch-action: none; transition: opacity 0.18s ease; }
+#c { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; touch-action: none; transition: opacity 0.11s ease; }
 #c.swapping { opacity: 0; }
 #c.pixelated { image-rendering: pixelated; }
 
@@ -31,14 +31,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .top {
   position: fixed; top: 0; left: 0; right: 0; z-index: 2;
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  display: flex; align-items: flex-start; justify-content: flex-end; gap: 12px;
   padding: calc(var(--sat) + 12px) calc(var(--sar) + 14px) 10px calc(var(--sal) + 14px);
   pointer-events: none;
 }
-.brand { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
-.brand img { width: 40px; height: 40px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
-.brand h1 { font-family: var(--font); font-weight: var(--weight); font-size: 1.45rem; line-height: 1.05; letter-spacing: 0.01em; text-shadow: 0 1px 8px rgba(0,0,0,.45); }
-.brand p { font-size: 0.85rem; color: var(--dim); text-shadow: 0 1px 6px rgba(0,0,0,.5); }
 .tools { display: flex; gap: 8px; pointer-events: auto; }
 .tool {
   width: 42px; height: 42px; display: grid; place-items: center; border: 0;
@@ -127,13 +123,9 @@ body.thumb .top, body.thumb .shop, body.thumb .toast, body.thumb .mlabels { disp
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .shop-head h2 { font-size: 1.25rem; }
   .sel p { display: none; }
-  .brand p { display: none; }
 }
 @media (max-width: 460px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .brand p { display: none; }
-  .brand h1 { font-size: 1.2rem; white-space: nowrap; }
-  .brand img { width: 34px; height: 34px; }
   .top { gap: 8px; padding-left: calc(var(--sal) + 10px); padding-right: calc(var(--sar) + 10px); }
   .tools { gap: 6px; }
   .tool, .coins { height: 38px; }
@@ -154,6 +146,7 @@ body.thumb .top, body.thumb .shop, body.thumb .toast, body.thumb .mlabels { disp
 }
 .mlabel.main { background: var(--accent); color: #140e08; font-size: 1.25rem; padding: 10px 22px; border-color: transparent; }
 .mlabel:hover { border-color: var(--accent); }
+@media (max-height: 520px) and (orientation: landscape) { .mlabel { font-size: 0.92rem; padding: 7px 12px; min-height: 34px; } .mlabel.main { font-size: 1.1rem; } }
 @media (max-width: 460px) { .mlabel { font-size: 0.95rem; padding: 7px 12px; min-height: 36px; } .mlabel.main { font-size: 1.1rem; } }
 
 /* ---------- Partida ---------- */
@@ -172,7 +165,8 @@ body.thumb .top, body.thumb .shop, body.thumb .toast, body.thumb .mlabels { disp
 .pname { font-family: var(--font); font-weight: var(--weight); font-size: 1.1rem; }
 .player.active .pname::after { content: 'Mueve'; margin-left: 8px; padding: 2px 8px; border-radius: 99px; vertical-align: 2px; font-family: var(--body); font-size: 0.75rem; background: var(--accent); color: #140e08; }
 .pcaps { margin-left: auto; font-size: 1.15rem; letter-spacing: 1px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-#pTop { position: fixed; z-index: 2; left: calc(var(--sal) + 10px); right: calc(var(--sar) + 10px); top: calc(var(--sat) + 62px); }
+#pTop { position: fixed; z-index: 2; left: calc(var(--sal) + 10px); right: calc(var(--sar) + 10px); top: calc(var(--sat) + 10px); }
+body[data-mode='game'] .top { display: none; }
 .hud-bottom {
   position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; display: grid; gap: 8px;
   padding: 10px calc(var(--sar) + 10px) calc(var(--sab) + 10px) calc(var(--sal) + 10px);
@@ -190,12 +184,11 @@ body.thumb .top, body.thumb .shop, body.thumb .toast, body.thumb .mlabels { disp
   .hud:not([hidden]) {
     display: flex; flex-direction: column; justify-content: center; gap: 12px;
     position: fixed; z-index: 2; top: 0; right: 0; bottom: 0; width: clamp(240px, 28vw, 340px);
-    padding: calc(var(--sat) + 70px) calc(var(--sar) + 14px) calc(var(--sab) + 14px) 14px;
+    padding: calc(var(--sat) + 14px) calc(var(--sar) + 14px) calc(var(--sab) + 14px) 14px;
   }
   #pTop, .hud-bottom { position: static; padding: 0; }
   .hud-bottom { display: flex; flex-direction: column; gap: 12px; }
   .gbtns { grid-template-columns: 1fr 1fr; }
-  body[data-mode='game'] .top { right: clamp(240px, 28vw, 340px); }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   .hud:not([hidden]) { padding-top: calc(var(--sat) + 10px); gap: 8px; }

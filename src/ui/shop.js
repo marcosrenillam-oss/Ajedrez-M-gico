@@ -2,6 +2,7 @@
 import { THEMES } from '../styles/index.js';
 import { store, owns, buy, equip } from '../store.js';
 import { app, $, coinSvg, fmt, renderCoins, toast } from '../app.js';
+import { sfx, buzz } from '../core/audio.js';
 
 const shop = () => $('#shop');
 let selected = null;
@@ -51,8 +52,8 @@ export function open({ owned = false } = {}) {
 
 // Pantalla de vista previa: la partida de demostración en bucle con el pack elegido.
 export function enter(board) {
+  selected ??= board.style.id;
   app.setYaw(0, true);
-  $('#hint').textContent = 'Arrastra para girar el tablero';
   shop().hidden = false;
   render();
   requestAnimationFrame(() => $('.cards [aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
@@ -64,6 +65,7 @@ export function leave() {
 }
 
 export function close() {
+  sfx('tap');
   app.show('menu');
 }
 
@@ -72,6 +74,7 @@ export function init() {
     const card = e.target.closest('.card');
     if (!card) return;
     selected = card.dataset.id;
+    sfx('tap');
     document.querySelectorAll('.card').forEach((c) => c.setAttribute('aria-selected', String(c === card)));
     renderFoot();
     app.show('preview', { theme: selected });
@@ -81,9 +84,12 @@ export function init() {
     if (!owns(t.id)) {
       if (!buy(t)) return;
       equip(t.id);
+      sfx('coin');
+      buzz([20, 40, 30]);
       toast(`Has comprado el pack ${t.name}. Ya está equipado.`);
     } else {
       equip(t.id);
+      sfx('transform');
       toast(`Pack ${t.name} equipado.`);
     }
     render();

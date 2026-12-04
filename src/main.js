@@ -17,6 +17,7 @@ import { Board } from './core/game.js';
 import { THEMES, DEFAULT_THEME } from './styles/index.js';
 import { store, owns, settings } from './store.js';
 import { app, $ } from './app.js';
+import { unlock, playMusic, sfx } from './core/audio.js';
 import * as menu from './ui/menu.js';
 import * as shop from './ui/shop.js';
 import * as game from './ui/game.js';
@@ -69,6 +70,9 @@ function applyShift() {
 
 const FIT_POINTS = [];
 for (const x of [-4.7, 4.7]) for (const z of [-4.7, 4.7]) FIT_POINTS.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.95, 1.5, z * 0.95));
+// En partida basta con ver las 64 casillas y las piezas de los bordes: el tablero sale más grande.
+const GAME_POINTS = [];
+for (const x of [-4.15, 4.15]) for (const z of [-4.15, 4.15]) GAME_POINTS.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x * 0.86, 1.2, z * 0.86));
 
 const savedCam = new THREE.Vector3();
 function fitCamera(soft = false) {
@@ -85,7 +89,8 @@ function fitCamera(soft = false) {
   shiftGoal.copy(shift);
   applyShift();
   const mx = (box.x1 - box.x0) * 0.47, my = (box.y1 - box.y0) * 0.47;
-  const polar = portrait ? 0.62 : 0.9;
+  // En partida la cámara mira más desde arriba: se ve todo el tablero y se apunta mejor.
+  const polar = app.mode === 'game' ? (portrait ? 0.52 : 0.74) : app.mode === 'menu' ? (portrait ? 0.48 : 0.8) : portrait ? 0.6 : 0.9;
   const dir = new THREE.Vector3().setFromSphericalCoords(1, polar, app.yaw);
   const v = new THREE.Vector3();
   let lo = 4, hi = 120;
@@ -94,7 +99,7 @@ function fitCamera(soft = false) {
     camera.position.copy(dir).multiplyScalar(d);
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
-    const ok = FIT_POINTS.every((p) => {
+    const ok = (app.mode === 'game' ? GAME_POINTS : FIT_POINTS).every((p) => {
       v.copy(p).project(camera);
       return Math.abs(v.x - shift.x) <= mx && Math.abs(v.y - shift.y) <= my;
     });
@@ -108,7 +113,7 @@ function fitCamera(soft = false) {
     return;
   }
   controls.target.set(0, 0, 0);
-  camera.position.copy(dir).multiplyScalar(baseDist);
+  camera.position.copy(dir).multiplyScalar(baseDist * (app.current?.board.zoom ?? 1));
   controls.update();
 }
 
@@ -125,7 +130,7 @@ function fitFog() {
 }
 
 function pixelRatio() {
-  const cap = settings.quality === 'low' ? 1 : settings.quality === 'high' ? 2 : Math.min(innerWidth, innerHeight) < 600 ? 1.75 : 2;
+  const cap = settings.quality === 'low' ? 1 : settings.quality === 'high' ? 2 : Math.min(innerWidth, innerHeight) < 600 ? 1.6 : 2;
   return Math.min(devicePixelRatio, cap) * (app.current?.style.pixelScale ?? 1);
 }
 
@@ -170,36 +175,50 @@ function setUI(style) {
 }
 
 let loadSeq = 0;
-// Cambia de pantalla y/o de tema. La escena se reconstruye entera (es rápido y evita restos de animaciones).
-app.show = async (mode, { theme = store.equipped, data } = {}) => {
+// Cambia de pantalla y/o de tema. Si el tema no cambia, se reutiliza la escena (cambio instantáneo);
+// si cambia, se construye entera.
+app.show = async (mode, { theme = store.equipped, data, rebuild = false } = {}) => {
   const style = THEMES.find((s) => s.id === theme) ?? THEMES[0];
   const token = ++loadSeq;
   const prevMode = app.mode;
   if (prevMode !== mode) MODES[prevMode]?.leave?.();
   app.mode = mode;
   document.body.dataset.mode = mode;
+  const reuse = app.current && app.current.style === style && !rebuild;
   canvas.classList.add('swapping');
-  await new Promise((r) => setTimeout(r, app.current ? 180 : 0));
+  if (app.current) await new Promise((r) => setTimeout(r, reuse ? 110 : 150));
   if (token !== loadSeq) return;
-  if (app.current) {
-    app.current.clock.stop();
-    app.current.kit.dispose?.();
-    disposeScene(app.current.scene);
-  }
   app.hooks.clear();
   app.pickables = [];
-  renderer.shadowMap.enabled = settings.quality !== 'low';
-  const scene = new THREE.Scene();
-  const clock = new Clockwork();
-  setUI(style);
-  const kit = style.build({ scene, renderer, camera, clock });
-  const board = new Board(scene, clock, style, kit, camera);
+  let board;
+  if (reuse) {
+    const cur = app.current;
+    cur.clock.reset();
+    for (const o of [...cur.scene.children]) if (!cur.base.has(o)) cur.scene.remove(o);
+    board = new Board(cur.scene, cur.clock, style, cur.kit, camera);
+    cur.board = board;
+  } else {
+    if (app.current) {
+      app.current.clock.stop();
+      app.current.kit.dispose?.();
+      disposeScene(app.current.scene);
+    }
+    renderer.shadowMap.enabled = settings.quality !== 'low';
+    const scene = new THREE.Scene();
+    const clock = new Clockwork();
+    setUI(style);
+    const kit = style.build({ scene, renderer, camera, clock });
+    board = new Board(scene, clock, style, kit, camera);
+    if (scene.background?.isColor) document.querySelector('meta[name="theme-color"]').content = '#' + scene.background.getHexString();
+    app.current = { style, kit, scene, clock, board, base: new Set(scene.children) };
+  }
   board.timeScale = 1;
-  if (scene.background?.isColor) document.querySelector('meta[name="theme-color"]').content = '#' + scene.background.getHexString();
-  const first = !app.current;
-  app.current = { style, kit, scene, clock, board };
+  board.silent = mode === 'preview';
+  board.cinematic = mode === 'preview';
+  controls.enabled = mode === 'preview';
   MODES[mode].enter(board, data);
-  app.relayout(!first && prevMode === mode);
+  app.relayout(false);
+  if (app.audioOn) playMusic(style.id);
   requestAnimationFrame(() => canvas.classList.remove('swapping'));
 };
 
@@ -223,18 +242,43 @@ function pick(ev) {
   }
   return { square, object: group };
 }
+function groundPoint(ev) {
+  const rect = canvas.getBoundingClientRect();
+  ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const p = new THREE.Vector3();
+  return ray.ray.intersectPlane(plane, p) ? p : null;
+}
+const squareAt = (p) => (p && Math.abs(p.x) < 4 && Math.abs(p.z) < 4 ? 'abcdefgh'[Math.floor(p.x + 4)] + (8 - Math.floor(p.z + 4)) : null);
+
+// Toque y arrastre: al pulsar se elige la pieza al momento; si el dedo se mueve, la pieza lo sigue.
 let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
-canvas.addEventListener('pointerup', (e) => {
-  if (!down) return;
-  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-  const quick = performance.now() - down.t < 500;
-  down = null;
-  if (moved < 10 && quick) MODES[app.mode]?.tap?.(pick(e));
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button > 0) return;
+  const pk = pick(e);
+  down = { x: e.clientX, y: e.clientY, t: performance.now(), dragging: false, grab: !!MODES[app.mode]?.press?.(pk) };
+  if (down.grab) canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (down?.grab) {
+    if (!down.dragging && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) down.dragging = true;
+    if (down.dragging) MODES[app.mode]?.drag?.(groundPoint(e), squareAt(groundPoint(e)));
+    return;
+  }
   if (e.pointerType !== 'mouse' || !MODES[app.mode]?.hover || down) return;
   MODES[app.mode].hover(pick(e));
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!down) return;
+  const d = down;
+  down = null;
+  if (d.dragging) return MODES[app.mode]?.drop?.(squareAt(groundPoint(e)));
+  const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+  if (moved < 12 && (d.grab || performance.now() - d.t < 600)) MODES[app.mode]?.tap?.(pick(e));
+});
+canvas.addEventListener('pointercancel', () => {
+  if (down?.dragging) MODES[app.mode]?.drop?.(null);
+  down = null;
 });
 
 // ---------- Bucle ----------
@@ -261,14 +305,14 @@ renderer.setAnimationLoop((now) => {
     let d = app.yaw - Math.atan2(off.x, off.z);
     d = Math.atan2(Math.sin(d), Math.cos(d));
     if (Math.abs(d) < 0.003) yawTurning = false;
-    off.applyAxisAngle(THREE.Object3D.DEFAULT_UP, d * Math.min(1, dt * 3.2));
+    off.applyAxisAngle(THREE.Object3D.DEFAULT_UP, d * Math.min(1, dt * 5));
   }
   off.setLength(THREE.MathUtils.lerp(off.length(), baseDist * board.zoom, k));
   camera.position.copy(controls.target).add(off);
   controls.update();
 
-  board.shake *= Math.exp(-dt * 9);
-  const s = board.shake;
+  board.shake *= Math.exp(-dt * 10);
+  const s = board.shake * (app.mode === 'game' ? 0.6 : 1);
   const jitter = tmp.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
   camera.position.add(jitter);
   camera.updateMatrixWorld();
@@ -311,6 +355,15 @@ window.__ff = async (sec) => {
 };
 window.__app = app;
 window.__tap = (square) => MODES[app.mode]?.tap?.({ square, object: null });
+window.__drag = (from, to) => {
+  const m = MODES[app.mode];
+  if (!m.press?.({ square: from, object: null })) return false;
+  const p = squarePosOf(to);
+  m.drag(p, to);
+  m.drop(to);
+  return true;
+};
+const squarePosOf = (sq) => new THREE.Vector3('abcdefgh'.indexOf(sq[0]) - 3.5, 0, 3.5 - (Number(sq[1]) - 1));
 
 shop.init();
 prefs.init();
@@ -322,6 +375,39 @@ if (params.has('thumb')) document.body.classList.add('thumb');
 if (!owns(store.equipped)) store.equipped = DEFAULT_THEME;
 if (params.has('style')) app.show('preview', { theme: params.get('style') });
 else app.show('menu');
+
+// Pantalla de carga: espera a la primera imagen y a las fuentes; luego pide un toque
+// (así el iPhone deja sonar la música).
+const splash = $('#splash');
+const startAudio = () => {
+  if (app.audioOn) return;
+  app.audioOn = true;
+  unlock();
+  playMusic(app.current?.style.id ?? store.equipped);
+};
+addEventListener('pointerdown', startAudio, { capture: true });
+addEventListener('keydown', startAudio, { capture: true });
+if (splash) {
+  if (params.has('thumb') || params.has('style') || params.has('nosplash')) splash.remove();
+  else {
+    const t0 = performance.now();
+    Promise.all([document.fonts?.ready, new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))]).then(() => {
+      setTimeout(() => {
+        splash.classList.add('ready');
+        $('#splashGo').focus();
+      }, Math.max(0, 700 - (performance.now() - t0)));
+    });
+    const go = () => {
+      if (!splash.classList.contains('ready')) return;
+      startAudio();
+      sfx('transform');
+      splash.classList.add('out');
+      setTimeout(() => splash.remove(), 450);
+    };
+    splash.addEventListener('click', go);
+    addEventListener('keydown', (e) => { if (splash.isConnected && (e.key === 'Enter' || e.key === ' ')) go(); });
+  }
+}
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

@@ -1,5 +1,5 @@
 // Caché para jugar sin conexión: primero red para el HTML, primero caché para lo demás.
-const CACHE = 'ajedrez-magico-v2';
+const CACHE = 'ajedrez-magico-v3';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'])).then(() => self.skipWaiting()));
 });

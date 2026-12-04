@@ -26,6 +26,7 @@ export class Clockwork {
     this.updaters = this.updaters.filter((fn) => fn(dt) !== false);
   }
   stop() { this.alive = false; this.tweens = []; this.updaters = []; }
+  reset() { this.tweens = []; this.updaters = []; }
 }
 
 let spriteTex;
@@ -149,4 +150,15 @@ export function glowMaterial(color, intensity = 1.4, power = 2.2) {
       }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   });
+}
+
+// Onda expansiva sobre el tablero.
+export function shockwave(scene, clock, { origin, color = '#fff', radius = 1.6, life = 0.55 }) {
+  const geo = new THREE.RingGeometry(0.75, 1, 48).rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.copy(origin);
+  m.scale.setScalar(0.1);
+  scene.add(m);
+  clock.tween(life, (t) => { m.scale.setScalar(0.1 + radius * t); mat.opacity = 0.9 * (1 - t); }, ease.out).then(() => { scene.remove(m); geo.dispose(); mat.dispose(); });
 }

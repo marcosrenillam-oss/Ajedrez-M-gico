@@ -36,7 +36,7 @@ export function addCoins(n) {
 
 // Ajustes del jugador.
 const SKEY = 'am-settings-v1';
-const SDEFAULT = { duels: 'full', hints: true, flip: true, quality: 'auto' };
+const SDEFAULT = { duels: 'full', hints: true, flip: true, quality: 'auto', music: true, sfx: true, haptics: true };
 export const settings = (() => {
   try { return { ...SDEFAULT, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch { return { ...SDEFAULT }; }
 })();
