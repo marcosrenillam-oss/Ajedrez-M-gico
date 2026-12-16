@@ -57,28 +57,57 @@ quitó en McGonagall y Bellatrix es convertirse en gata o en humo para desplazar
 
 ## Tanda 3 · Caballos
 
-### Buckbeak (caballo, Luz) · pendiente
+### Buckbeak (caballo, Luz) · cerrado
 - Moverse: da unos pasos de hipogrifo, toma impulso, despliega las alas y salta volando la «L»; aterriza con un aleteo.
-- Atacar: se encabrita sobre las patas traseras y lanza un picotazo y un zarpazo al rival.
-- Morir: se encabrita por última vez y se deshace en plumas grises que caen.
+- Atacar: un solo zarpazo al rival (nada más).
+- Morir: se deshace en plumas grises que caen (sin encabritarse).
 
-### Fawkes (caballo, Luz) · pendiente
+### Fawkes (caballo, Luz) · cerrado
 - Moverse: alza el vuelo y traza la «L» en un arco, dejando una estela de chispas de fuego.
 - Atacar: cae en picado envuelto en llamas sobre el rival.
 - Morir: estalla en llamas y queda un montoncito de ceniza que se apaga.
 
-### Basilisco (caballo, Sombra) · pendiente
+### Basilisco (caballo, Sombra) · cerrado
 - Moverse: repta haciendo eses y se yergue al llegar a la casilla.
 - Atacar: abre los ojos amarillos y su mirada petrifica al rival, que se vuelve de piedra y se rompe.
-- Morir: se retuerce, se enrosca y se hunde en el suelo.
+- Morir: se hunde en el suelo y ya está.
 
-### Nagini (caballo, Sombra) · pendiente
+### Nagini (caballo, Sombra) · cerrado
 - Moverse: repta rápida y da un salto final hasta la casilla.
-- Atacar: se enrosca, sisea y lanza un mordisco veloz.
+- Atacar: se queda quieta, estira el cuerpo hacia el rival y le da un bocado; después ocupa la casilla.
 - Morir: se deshace en humo negro con un último siseo.
 
+## Regla: ataques que deciden la muerte
+Si el ataque ya provoca una forma de morir concreta, el rival NO hace su propia muerte: manda
+la del atacante. Si el ataque solo golpea, el rival hace su muerte de siempre.
+- Deciden la muerte: Basilisco (el rival se vuelve piedra y se rompe), Dementor (el rival se
+  congela y se rompe en hielo), Fawkes (el rival arde y queda en ceniza) · por confirmar Fawkes.
+- Solo golpean (el rival muere a su manera): Dumbledore, McGonagall, Voldemort, Bellatrix, Harry,
+  Hermione, Lucius, Buckbeak, Nagini.
+
 ## Tanda 4 · Torres y peones
-_(después)_
+
+### Torre del castillo (torre, Luz) · pendiente
+- Despertar: la torre crece y se alza (no tiene cuerpo que animar).
+- Moverse: se desliza recta con los estandartes ondeando.
+- Atacar: desde la almena cae un rayo de luz azul sobre el rival.
+- Morir: se derrumba en piedras.
+
+### Torre de Azkaban (torre, Sombra) · pendiente
+- Despertar: la torre crece y se alza envuelta en niebla.
+- Moverse: se desliza recta envuelta en niebla.
+- Atacar: desde la cima cae un rayo verde sobre el rival.
+- Morir: se derrumba y se disuelve en niebla.
+
+### Dobby (peón, Luz) · pendiente
+- Moverse: anda a pasitos rápidos, con las orejas moviéndose.
+- Atacar: chasquea los dedos y el rival sale despedido por los aires.
+- Morir: desaparece con un pequeño «plop» y deja caer un calcetín.
+
+### Mortífagos (peones, Sombra) · pendiente
+- Moverse: andan encapuchados, en silencio y con paso firme.
+- Atacar: rayo verde corto con la varita.
+- Morir: caen de rodillas, la máscara se rompe y se deshacen en humo negro.
 
 ## Para todos
 _(al final: coronación, enroque, jaque, mate)_
