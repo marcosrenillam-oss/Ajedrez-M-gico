@@ -1,14 +1,15 @@
-// Piezas sobre el tablero y sus animaciones. Antes de moverse, cada pieza se transforma:
-// rey, alfil y peón en guerreros animados, el caballo en jinete que salta, y la reina y la
-// torre crecen. Después se desplaza, ataca si hay captura y vuelve a ser pieza.
+// Piezas sobre el tablero y sus animaciones. Cada pack dice cómo actúa cada pieza (roles):
+// `magic` (se desliza con un rastro de magia y captura con un hechizo), o las formas animadas
+// de packs anteriores (guerreros con esqueleto, jinete, o crecer).
 import * as THREE from 'three';
 import { Chess } from 'chess.js';
 import { START, squarePos } from './squares.js';
 import { ease, burst, shatter, volumePoints, shockwave, spriteTexture } from './fx.js';
 import { sfx, buzz } from './audio.js';
 
-const FIRE = '#ff6a1a';
-const ICE = '#5ab8ff';
+// Color de la magia de cada bando: azul la luz (blancas), verde la sombra (negras).
+const FIRE = '#6cb6ff';
+const ICE = '#3fdc8a';
 const restYaw = (color) => (color === 'white' ? Math.PI : 0);
 const yawTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 const shortAngle = (from, to) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -38,7 +39,7 @@ export class Board {
   get height() { return this.assets.heights; }
 
   makePiece(type, color, sq = 'a1') {
-    const variant = type === 'pawn' ? 'abcdefgh'.indexOf(sq[0]) + (color === 'black' ? 1 : 0) : 0;
+    const variant = Math.max(0, 'abcdefgh'.indexOf(sq[0]));
     const o = this.assets.piece(type, color, variant);
     o.rotation.y = restYaw(color);
     o.userData = { ...o.userData, type, color };
@@ -87,24 +88,90 @@ export class Board {
     this.clock.tween(life, (t) => { l.intensity = power * (1 - t); }, ease.out).then(() => this.scene.remove(l));
   }
 
-  // La pieza rival estalla en fuego y roca.
+  // La pieza rival se deshace en chispas de su propia magia.
   explode(sq, dir = new THREE.Vector3()) {
     const victim = this.pieces.get(sq);
     if (!victim) return;
     const b = squarePos(sq);
     const h = this.height[victim.userData.type] ?? 1;
     const color = victim.userData.color === 'black' ? ICE : FIRE;
-    this.group.remove(victim);
     this.pieces.delete(sq);
-    const f = fragments();
-    shatter(this.scene, this.clock, { geometry: f.geometry, material: f.material, points: volumePoints(b, h, 0.28, 46), origin: b, push: dir, scale: 1 });
-    burst(this.scene, this.clock, { origin: b.clone().setY(h * 0.5), color: '#ff8a2a', count: 140, speed: 4.2, up: 3, life: 1.1, size: 0.13 });
-    burst(this.scene, this.clock, { origin: b.clone().setY(h * 0.4), color, count: 60, speed: 2.4, up: 4, life: 1.3, size: 0.2 });
-    burst(this.scene, this.clock, { origin: b.clone().setY(0.3), color: '#1a0a08', count: 40, speed: 1.2, up: 2.2, gravity: 1.2, life: 1.6, size: 0.5, additive: false });
-    shockwave(this.scene, this.clock, { origin: b.clone().setY(0.03), color: '#ff6a1a', radius: 2.1, life: 0.6 });
-    this.flash(b.clone().setY(0.8), '#ff7a2a', 60, 0.6);
-    this.shake = 0.18;
-    if (!this.silent) { sfx('impact'); sfx('shatter'); sfx('boom'); buzz([35, 25, 60]); }
+    const s0 = victim.scale.clone();
+    const p0 = victim.position.clone();
+    this.clock.tween(0.45, (t) => {
+      victim.scale.set(s0.x * (1 - t * 0.7), s0.y * Math.max(0.01, 1 - t), s0.z * (1 - t * 0.7));
+      victim.position.copy(p0).addScaledVector(dir, t * 0.25);
+    }, ease.in).then(() => this.group.remove(victim));
+    burst(this.scene, this.clock, { origin: b.clone().setY(h * 0.55), color, count: 150, speed: 3.2, up: 3.2, life: 1.2, size: 0.12, gravity: -1.5 });
+    burst(this.scene, this.clock, { origin: b.clone().setY(h * 0.3), color: '#fff3c8', count: 70, speed: 2.2, up: 2.4, life: 0.8, size: 0.08 });
+    burst(this.scene, this.clock, { origin: b.clone().setY(0.4), color: '#1a1d26', count: 30, speed: 1, up: 1.6, gravity: 0.8, life: 1.4, size: 0.45, additive: false });
+    shockwave(this.scene, this.clock, { origin: b.clone().setY(0.03), color, radius: 1.8, life: 0.55 });
+    this.flash(b.clone().setY(1), color, 45, 0.6);
+    this.shake = 0.1;
+    if (!this.silent) { sfx('impact'); sfx('shatter'); buzz([30, 20, 50]); }
+  }
+
+  // Provisional (hasta definir las animaciones de cada personaje): la pieza se eleva con un
+  // halo de su color, se desliza dejando un rastro de magia (el caballo salta en arco), y si
+  // captura lanza antes un hechizo que deshace a la pieza rival.
+  async magicAct(p, to, victimSq, role) {
+    const color = p.userData.color === 'black' ? ICE : FIRE;
+    const a = p.position.clone();
+    const b = squarePos(to);
+    const h = this.height[p.userData.type] ?? 1.5;
+    const halo = new THREE.PointLight(color, 0, 3.5, 1.8);
+    halo.position.y = h * 0.6;
+    p.add(halo);
+    if (!this.silent) sfx('transform');
+    burst(this.scene, this.clock, { origin: a.clone().setY(0.1), color, count: 40, speed: 1.2, up: 1.6, life: 0.6, size: 0.1 });
+    const lift = role.leap ? 0 : 0.18;
+    await this.clock.tween(0.22, (t) => { p.position.y = lift * t; halo.intensity = 8 * t; }, ease.out);
+    if (victimSq) {
+      const v = squarePos(victimSq);
+      const vh = this.height[this.pieces.get(victimSq)?.userData.type] ?? 1.2;
+      await this.bolt(a.clone().setY(h * 0.75), v.clone().setY(vh * 0.5), color);
+      this.explode(victimSq, v.clone().sub(a).setY(0).normalize());
+      await this.clock.wait(0.15);
+    }
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    const dur = role.leap ? 0.75 : Math.min(1.1, 0.35 + d * 0.16);
+    const arc = role.leap ? 1.6 : 0;
+    if (!this.silent) sfx(role.leap ? 'whoosh' : 'slide');
+    let last = 0;
+    await this.clock.tween(dur, (t) => {
+      p.position.x = a.x + (b.x - a.x) * t;
+      p.position.z = a.z + (b.z - a.z) * t;
+      p.position.y = lift + Math.sin(t * Math.PI) * arc;
+      if (t - last > 0.06) {
+        last = t;
+        burst(this.scene, this.clock, { origin: p.position.clone().setY(p.position.y + 0.15), color, count: 10, speed: 0.4, up: 0.6, life: 0.55, size: 0.09, gravity: 0 });
+      }
+      if (this.cinematic) this.focus.lerp(p.position, 0.15);
+    }, ease.inOut);
+    await this.clock.tween(0.18, (t) => { p.position.y = lift * (1 - t); halo.intensity = 8 * (1 - t); }, ease.in);
+    p.position.set(b.x, 0, b.z);
+    p.remove(halo);
+    shockwave(this.scene, this.clock, { origin: b.clone().setY(0.03), color, radius: 0.9, life: 0.35 });
+    if (!this.silent) { sfx('place'); buzz(10); }
+  }
+
+  // Rayo de luz de un punto a otro.
+  async bolt(from, to, color) {
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }));
+    const glow = new THREE.PointLight(color, 20, 4, 1.6);
+    orb.add(glow);
+    this.scene.add(orb);
+    if (!this.silent) sfx('whoosh');
+    const d = from.distanceTo(to);
+    let last = 0;
+    await this.clock.tween(Math.min(0.5, 0.15 + d * 0.06), (t) => {
+      orb.position.lerpVectors(from, to, t);
+      orb.position.y += Math.sin(t * Math.PI) * 0.3;
+      if (t - last > 0.04) { last = t; burst(this.scene, this.clock, { origin: orb.position.clone(), color, count: 8, speed: 0.5, up: 0.2, life: 0.45, size: 0.1, gravity: 0 }); }
+    }, ease.in);
+    this.scene.remove(orb);
+    orb.geometry.dispose();
+    orb.material.dispose();
   }
 
   // ---------- Movimientos ----------
@@ -158,7 +225,8 @@ export class Board {
     const goal = squarePos(victimSq ?? to);
     if (this.cinematic) { this.focus.copy(p.position).lerp(goal, 0.5); this.zoom = victimSq ? 0.55 : 0.62; }
     try {
-      if (role.warrior) await this.warriorAct(p, to, victimSq, role);
+      if (role.magic) await this.magicAct(p, to, victimSq, role);
+      else if (role.warrior) await this.warriorAct(p, to, victimSq, role);
       else if (role.rider) await this.riderAct(p, to, victimSq);
       else await this.growAct(p, to, victimSq, role.grow ?? 1.3);
     } finally {

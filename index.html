@@ -3,47 +3,62 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <title>Ajedrez Mágico</title>
-    <meta name="description" content="Ajedrez en 3D con packs de piezas que cobran vida al capturar." />
-    <meta name="theme-color" content="#140403" />
+    <title>Magic Chess</title>
+    <meta name="description" content="Magic Chess: Wizards' Duel. Ajedrez en 3D de magos, la luz contra la sombra." />
+    <meta name="theme-color" content="#070a14" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Ajedrez Mágico" />
+    <meta name="apple-mobile-web-app-title" content="Magic Chess" />
     <meta name="format-detection" content="telephone=no" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./icons/favicon-48.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <style>
       /* Pantalla de carga: va aquí para verse antes de que cargue el juego. */
-      html, body { margin: 0; height: 100%; background: #140403; }
-      .splash { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-        background: radial-gradient(120% 80% at 50% 70%, #4a0f06 0%, #1a0504 50%, #070202 100%); color: #f7e7da; cursor: pointer;
-        font-family: 'Cormorant Garamond', Georgia, serif; transition: opacity .45s ease, transform .45s ease; -webkit-user-select: none; user-select: none; }
-      .splash img { width: min(30vw, 30vh, 132px); height: auto; border-radius: 22%; box-shadow: 0 10px 50px rgba(255,106,26,.35); animation: sp-float 3s ease-in-out infinite; }
-      .splash h1 { margin: 0; font-weight: 600; font-size: clamp(2rem, 7vw, 3.2rem); letter-spacing: .02em; text-shadow: 0 2px 20px rgba(0,0,0,.6); }
-      .splash .bar { width: min(56vw, 240px); height: 3px; border-radius: 3px; background: rgba(241,230,210,.15); overflow: hidden; }
-      .splash .bar i { display: block; height: 100%; width: 100%; background: #ff7a2a; border-radius: 3px; transform: scaleX(0.02); transform-origin: left; transition: transform .25s ease; }
-      .splash .msg { margin: 0; max-width: 28ch; text-align: center; font: 500 1rem/1.4 system-ui, sans-serif; color: #c79f8a; min-height: 1.4em; }
-      .splash button { font: inherit; font-size: 1.25rem; color: #1a0604; background: #ff7a2a; border: 0; border-radius: 99px; padding: 12px 30px; min-height: 48px;
-        opacity: 0; transform: translateY(6px); transition: opacity .3s ease, transform .3s ease; pointer-events: none; }
-      .splash.ready .bar, .splash.ready .msg { opacity: 0; height: 0; min-height: 0; transition: opacity .2s; }
-      .splash.ready button { opacity: 1; transform: none; pointer-events: auto; animation: sp-pulse 1.6s ease-in-out infinite; }
-      .splash.out { opacity: 0; transform: scale(1.04); pointer-events: none; }
-      @keyframes sp-load { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
-      @keyframes sp-float { 50% { transform: translateY(-6px); } }
-      @keyframes sp-pulse { 50% { box-shadow: 0 0 0 10px rgba(255,122,42,0); } 0%, 100% { box-shadow: 0 0 0 0 rgba(255,122,42,.45); } }
+      html, body { margin: 0; height: 100%; background: #05070d; }
+      .splash { position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #05070d; color: #efe6d2; cursor: pointer;
+        font-family: 'Cormorant Garamond', Georgia, serif; transition: opacity .6s ease, transform .6s ease; -webkit-user-select: none; user-select: none; }
+      .splash picture, .splash img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
+      .splash img { animation: sp-zoom 14s ease-out both; }
+      .splash::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(180deg, rgba(3,5,12,.75) 0%, rgba(3,5,12,0) 26%, rgba(3,5,12,0) 60%, rgba(3,5,12,.82) 100%); }
+      .sp-brand { position: absolute; z-index: 1; top: calc(env(safe-area-inset-top, 0px) + 4vh); left: 0; right: 0; text-align: center; }
+      .sp-brand h1 { margin: 0; font-weight: 600; font-size: clamp(2rem, 6.4vw, 4rem); letter-spacing: .14em; line-height: 1;
+        background: linear-gradient(180deg, #fff4d6 10%, #e2bf72 55%, #a77a30 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+        filter: drop-shadow(0 2px 10px rgba(0,0,0,.8)); }
+      .sp-brand p { margin: .4em 0 0; font-size: clamp(.85rem, 2vw, 1.15rem); letter-spacing: .5em; text-indent: .5em; color: #d8c49a; text-shadow: 0 1px 6px #000; }
+      .sp-foot { position: absolute; z-index: 1; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 5vh); display: grid; justify-items: center; gap: 14px; }
+      .sp-bar { width: min(70vw, 560px); height: 14px; padding: 2px; border-radius: 99px; border: 1px solid rgba(235,230,220,.75);
+        background: rgba(8,10,18,.65); box-shadow: 0 0 18px rgba(0,0,0,.6), inset 0 0 6px rgba(0,0,0,.8); box-sizing: border-box; }
+      .sp-bar i { display: block; height: 100%; border-radius: 99px; transform: scaleX(.02); transform-origin: left; transition: transform .3s ease;
+        background: linear-gradient(180deg, #ffffff, #c9ced8 45%, #8e95a3 55%, #e9ecf2); box-shadow: 0 0 10px rgba(255,255,255,.7); }
+      .sp-msg { margin: 0; font-size: clamp(.95rem, 2.2vw, 1.25rem); letter-spacing: .42em; text-indent: .42em; text-transform: uppercase; color: #efe6d2; text-shadow: 0 1px 8px #000; min-height: 1.4em; text-align: center; }
+      .sp-orn { display: flex; align-items: center; gap: 10px; width: min(40vw, 300px); color: #cdb78a; }
+      .sp-orn::before, .sp-orn::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #cdb78a); }
+      .sp-orn::after { background: linear-gradient(90deg, #cdb78a, transparent); }
+      .sp-orn b { width: 9px; height: 9px; border: 1px solid currentColor; transform: rotate(45deg); }
+      .splash.ready .sp-bar { opacity: 0; transition: opacity .3s; }
+      .splash.ready .sp-msg { animation: sp-pulse 1.8s ease-in-out infinite; }
+      .splash.out { opacity: 0; transform: scale(1.06); pointer-events: none; }
+      @keyframes sp-zoom { from { transform: scale(1.08); } to { transform: scale(1); } }
+      @keyframes sp-pulse { 50% { opacity: .45; } }
       @media (prefers-reduced-motion: reduce) { .splash *, .splash { animation: none !important; } }
     </style>
   </head>
   <body>
-    <div id="splash" class="splash" role="dialog" aria-label="Ajedrez Mágico">
-      <img src="./icons/icon.svg" alt="" width="132" height="132" />
-      <h1>Ajedrez Mágico</h1>
-      <div class="bar" aria-hidden="true"><i id="splashBar"></i></div>
-      <p id="splashMsg" class="msg" role="status">Cargando el pack Infierno…</p>
-      <button id="splashGo" type="button">Toca para jugar</button>
+    <div id="splash" class="splash" role="dialog" aria-label="Magic Chess">
+      <picture>
+        <source media="(max-width: 900px)" srcset="./img/carga-s.webp" />
+        <img src="./img/carga.webp" alt="" />
+      </picture>
+      <div class="sp-brand"><h1>MAGIC CHESS</h1><p>WIZARDS' DUEL</p></div>
+      <div class="sp-foot">
+        <div class="sp-bar" aria-hidden="true"><i id="splashBar"></i></div>
+        <p id="splashMsg" class="sp-msg" role="status">Cargando…</p>
+        <div class="sp-orn" aria-hidden="true"><b></b></div>
+      </div>
     </div>
     <canvas id="c" aria-label="Tablero de ajedrez en 3D"></canvas>
 
@@ -55,13 +70,22 @@
       </div>
     </header>
 
-    <nav id="home" class="home" aria-label="Menú principal" data-dock hidden>
-      <button class="tile main" type="button" data-go="ai"><span class="glyph" aria-hidden="true">&#9818;&#xFE0E;</span><span class="tl">Jugar</span><span class="ts">contra la máquina</span></button>
-      <button class="tile dark" type="button" data-go="friend"><span class="glyph" aria-hidden="true">&#9822;&#xFE0E;</span><span class="tl">Con un amigo</span></button>
-      <button class="tile light" type="button" data-go="collection"><span class="glyph" aria-hidden="true">&#9820;&#xFE0E;</span><span class="tl">Colección</span></button>
-      <button class="tile light" type="button" data-go="shop"><span class="glyph" aria-hidden="true">&#9819;&#xFE0E;</span><span class="tl">Tienda</span></button>
-      <button class="tile dark" type="button" data-go="settings"><span class="glyph" aria-hidden="true">&#9821;&#xFE0E;</span><span class="tl">Ajustes</span></button>
-    </nav>
+    <div id="home" class="home" hidden>
+      <header class="brand" data-dock>
+        <span class="brand-line" aria-hidden="true"></span>
+        <h1>MAGIC CHESS<small>WIZARDS' DUEL</small></h1>
+        <span class="brand-line" aria-hidden="true"></span>
+      </header>
+      <div class="home-foot" data-dock>
+        <button class="play" type="button" data-go="play"><span class="play-in"><span class="star" aria-hidden="true">✦</span>JUGAR<span class="star" aria-hidden="true">✦</span></span></button>
+        <nav class="bar" aria-label="Menú principal">
+          <button type="button" data-go="collection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10.5h17v9h-17zM3.5 10.5V8a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v2.5M3.5 13.5h17M11 12h2v3.5h-2z" /></svg><span>Colección</span></button>
+          <button type="button" data-go="ranking"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3.5h9v5.5a4.5 4.5 0 0 1-9 0zM7.5 5.5H4.5a3 3 0 0 0 3.2 4.3M16.5 5.5h3a3 3 0 0 1-3.2 4.3M12 13.5v4M8.5 20.5h7M9.5 17.5h5" /></svg><span>Ranking</span></button>
+          <button type="button" data-go="profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20.5a8 8 0 0 1 16 0" /></svg><span>Perfil</span></button>
+          <button type="button" data-go="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /><circle cx="12" cy="12" r="6.5" /></svg><span>Ajustes</span></button>
+        </nav>
+      </div>
+    </div>
 
     <section id="coll" class="coll" aria-labelledby="collTitle" data-dock hidden>
       <div class="coll-head">
@@ -69,10 +93,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
         <h2 id="collTitle">Colección</h2>
-        <span class="packname">Infierno</span>
+        <span class="packname">Duelo de magos</span>
       </div>
       <div class="tabs" role="tablist" aria-label="Qué ver">
-        <button type="button" role="tab" data-view="set">Set</button>
         <button type="button" role="tab" data-view="board">Tablero</button>
         <button type="button" role="tab" data-view="pieces">Piezas</button>
         <button type="button" role="tab" data-view="sim">Partida</button>

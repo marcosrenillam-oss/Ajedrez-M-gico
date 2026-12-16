@@ -11,13 +11,13 @@ import { settings } from './store.js';
 import { app, $ } from './app.js';
 import { unlock, playMusic, sfx } from './core/audio.js';
 import { loadModels } from './packs/assets.js';
-import { INFIERNO, prepare, buildWorld } from './packs/infierno.js';
+import { MAGOS, prepare, buildWorld } from './packs/magos.js';
 import * as home from './ui/home.js';
 import * as collection from './ui/collection.js';
 import * as game from './ui/game.js';
 
 const MODES = { home, collection, game };
-const pack = INFIERNO;
+const pack = MAGOS;
 
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -25,7 +25,7 @@ renderer.shadowMap.enabled = settings.quality !== 'low';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.25;
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
 const controls = new OrbitControls(camera, canvas);
@@ -72,11 +72,12 @@ app.boardView = (kind) => {
   const tall = Math.max(...Object.values(app.assets.heights));
   const points = [];
   // Marco completo a ras de suelo y la cabeza de las piezas de las filas de los extremos.
-  const k = kind === 'game' ? 0.96 : 0.99;
+  // En el menú el tablero se ve más pequeño, de lado y casi a ras, con el salón detrás.
+  const k = kind === 'game' ? 0.94 : kind === 'home' ? 0.9 : 0.99;
   for (const x of [-ex * k, ex * k]) for (const z of [-ex * k, ex * k]) points.push(new THREE.Vector3(x, 0, z));
   for (const x of [-3.6, 3.6]) for (const z of [-3.5, 3.5]) points.push(new THREE.Vector3(x, tall * 0.92, z));
-  const polar = kind === 'game' ? [0.42, 0.74] : kind === 'home' ? [0.88, 0.98] : [0.72, 0.9];
-  return { points, target: new THREE.Vector3(0, 0.25, 0), polar };
+  const polar = kind === 'game' ? [0.42, 0.74] : kind === 'home' ? [1.12, 1.24] : [0.72, 0.9];
+  return { points, target: new THREE.Vector3(0, kind === 'home' ? 0.6 : 0.25, 0), polar };
 };
 
 const savedCam = new THREE.Vector3();
@@ -168,16 +169,21 @@ function setUI() {
 
 // ---------- Pantallas ----------
 let loadSeq = 0;
+// Vuelo de cámara entre el menú y la partida: interpola alrededor del tablero (distancia, altura y giro).
+let fly = null;
+const sph = (pos, target) => new THREE.Spherical().setFromVector3(pos.clone().sub(target));
 let baseObjects = new Set();
 app.show = async (mode, { data } = {}) => {
   if (!app.assets) return;
   const token = ++loadSeq;
   const prev = app.mode;
+  const from = { pos: camera.position.clone(), target: controls.target.clone(), shift: shift.clone() };
   MODES[prev]?.leave?.();
   app.mode = mode;
   document.body.dataset.mode = mode;
-  canvas.classList.add('swapping');
-  if (app.current) await new Promise((r) => setTimeout(r, 120));
+  const flying = (prev === 'home' && mode === 'game') || (prev === 'game' && mode === 'home');
+  if (!flying) canvas.classList.add('swapping');
+  if (app.current && !flying) await new Promise((r) => setTimeout(r, 120));
   if (token !== loadSeq) return;
   // Se limpia todo lo que no sea el escenario fijo (piezas, efectos, peanas…).
   clock.reset();
@@ -191,6 +197,17 @@ app.show = async (mode, { data } = {}) => {
   controls.enabled = mode === 'collection';
   MODES[mode].enter(board, data);
   app.relayout(false);
+  fly = null;
+  if (flying) {
+    const to = { pos: camera.position.clone(), target: controls.target.clone() };
+    const a = sph(from.pos, from.target), b = sph(to.pos, to.target);
+    b.theta = a.theta + Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta));
+    fly = { from, to, a, b, t: 0, dur: mode === 'game' ? 2.1 : 1.6 };
+    camera.position.copy(from.pos);
+    controls.target.copy(from.target);
+    shift.copy(from.shift);
+    applyShift();
+  }
   if (app.audioOn) playMusic(pack.id);
   requestAnimationFrame(() => canvas.classList.remove('swapping'));
 };
@@ -260,6 +277,25 @@ renderer.setAnimationLoop((now) => {
   const { board } = app.current;
   clock.update(dt * (board.timeScale ?? 1));
   app.world?.update(dt, elapsed);
+  if (fly) {
+    fly.t = Math.min(1, fly.t + dt / fly.dur);
+    const e = fly.t < 0.5 ? 4 * fly.t ** 3 : 1 - (-2 * fly.t + 2) ** 3 / 2;
+    controls.target.lerpVectors(fly.from.target, fly.to.target, e);
+    const s = new THREE.Spherical(
+      THREE.MathUtils.lerp(fly.a.radius, fly.b.radius, e),
+      THREE.MathUtils.lerp(fly.a.phi, fly.b.phi, e),
+      THREE.MathUtils.lerp(fly.a.theta, fly.b.theta, e),
+    );
+    camera.position.setFromSpherical(s).add(controls.target);
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld();
+    shift.lerp(shiftGoal, 1 - Math.exp(-dt * 4));
+    applyShift();
+    for (const h of app.hooks) h(dt, elapsed);
+    renderer.render(scene, camera);
+    if (fly.t >= 1) { fly = null; controls.update(); }
+    return;
+  }
 
   // Cámara de cine: sigue la acción y se acerca un poco.
   const k = 1 - Math.exp(-dt * 2.5);
@@ -354,7 +390,7 @@ async function boot() {
     gltf = await loadModels(pack.files, (p) => { if (bar) bar.style.transform = `scaleX(${p.toFixed(3)})`; });
   } catch (err) {
     console.error(err);
-    $('#splashMsg').textContent = 'No se pudieron cargar los modelos. Revisa la conexión y vuelve a abrir el juego.';
+    $('#splashMsg').textContent = 'No se pudo cargar. Revisa la conexión.';
     return;
   }
   const assets = prepare(gltf, pack);
@@ -363,7 +399,7 @@ async function boot() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.45;
-  app.world = buildWorld({ scene, renderer, quality: settings.quality, boardBox: assets.boardBox, board: assets.board });
+  app.world = buildWorld({ scene, quality: settings.quality, boardBox: assets.boardBox });
   scene.userData.camera = camera;
   baseObjects = new Set(scene.children);
   // Sube a la GPU antes de enseñar nada, para que el primer giro no dé tirones.
@@ -374,7 +410,7 @@ async function boot() {
   if (params.has('nosplash')) { splash.remove(); return; }
   setTimeout(() => {
     splash.classList.add('ready');
-    $('#splashGo').focus();
+    $('#splashMsg').textContent = 'Toca para entrar';
   }, Math.max(0, 600 - (performance.now() - t0)));
 }
 

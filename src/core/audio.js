@@ -227,6 +227,8 @@ export function buzz(pattern = 20) {
 // Cada pack tiene su escala, timbre y tempo; los acordes y arpegios se improvisan sin repetirse igual.
 const MOODS = {
   // Infierno: modo frigio, graves de sierra y tempo lento.
+  // Duelo de magos: menor natural, campanillas de triángulo sobre colchón suave.
+  magos: { root: 50, scale: [0, 2, 3, 5, 7, 8, 10], prog: [0, 5, 2, 6], bpm: 72, pad: 'sine', lead: 'triangle', cut: 1400 },
   infierno: { root: 45, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 5, 6, 4], bpm: 68, pad: 'sawtooth', lead: 'sawtooth', cut: 700 },
 };
 
@@ -273,7 +275,7 @@ function schedule() {
 
 export function playMusic(themeId) {
   if (!init()) return;
-  const mood = MOODS[themeId] ?? MOODS.infierno;
+  const mood = MOODS[themeId] ?? MOODS.magos;
   if (music.mood === mood) return;
   music.mood = mood;
   music.step = 0;

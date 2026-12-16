@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Chess } from 'chess.js';
 import { squarePos } from '../core/squares.js';
-import { settings } from '../store.js';
+import { settings, recordResult } from '../store.js';
 import { app, $, sheet, toast } from '../app.js';
 import { sfx, buzz } from '../core/audio.js';
 
@@ -185,9 +185,9 @@ function refresh(status) {
   let msg = status;
   if (!msg) {
     if (g.over) msg = g.result;
-    else if (g.chess.inCheck()) msg = `¡Jaque a las ${side(turn)}!`;
+    else if (g.chess.inCheck()) msg = `¡Jaque a ${side(turn)}!`;
     else if (g.vs === 'ai') msg = turn === g.human ? 'Te toca mover' : 'La máquina está pensando…';
-    else msg = `Juegan las ${side(turn)}`;
+    else msg = `Juega ${side(turn)}`;
   }
   $('#gStatus').textContent = msg;
   $('#gUndo').disabled = busy || g.over || g.chess.history().length === 0 || (g.vs === 'ai' && isAiTurn());
@@ -361,7 +361,7 @@ async function resign() {
   const who = g.vs === 'ai' ? g.human : g.chess.turn();
   const ok = await sheet({
     title: '¿Rendirse?',
-    text: g.vs === 'ai' ? 'La máquina ganará la partida.' : `Las ${side(who)} se rinden y ganan las ${side(who === 'w' ? 'b' : 'w')}.`,
+    text: g.vs === 'ai' ? 'La máquina ganará la partida.' : `Se rinde ${side(who)} y gana ${side(who === 'w' ? 'b' : 'w')}.`,
     actions: [{ label: 'Seguir jugando', value: null }, { label: 'Rendirse', value: 'yes', primary: true }],
   });
   if (ok !== 'yes') return;
@@ -386,11 +386,12 @@ function finish({ resigned } = {}) {
     else if (winner === g.human) text = `Has ganado a la máquina en nivel ${LEVEL[g.level]}.`;
     else text = 'La máquina se lleva la partida.';
   } else {
-    text = winner ? `Ganan las ${side(winner)}.` : 'Nadie gana esta vez.';
+    text = winner ? `Gana ${side(winner)}.` : 'Nadie gana esta vez.';
   }
   g.over = true;
   persist();
-  g.result = winner ? `Ganan las ${side(winner)}` : title;
+  g.result = winner ? `Gana ${side(winner)}` : title;
+  recordResult({ vs: g.vs, level: g.level, human: g.human, winner });
   const won = g.vs === 'friend' ? !!winner : winner === g.human;
   sfx(!winner ? 'draw_game' : won ? 'win' : 'lose');
   buzz(won ? [30, 60, 30, 60, 80] : [60]);
