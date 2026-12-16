@@ -110,11 +110,14 @@
 
 
     <section id="hud" class="hud" data-dock hidden>
-      <div id="pTop" class="player" data-dock><span class="pdot" aria-hidden="true"></span><span class="pname"></span><span class="pcaps"></span></div>
-      <div class="hud-bottom" data-dock>
-        <div id="pBottom" class="player"><span class="pdot" aria-hidden="true"></span><span class="pname"></span><span class="pcaps"></span></div>
-        <p id="gStatus" class="gstatus" role="status" aria-live="polite"></p>
-        <div class="gbtns">
+      <div id="pTop" class="player"><span class="emblem" aria-hidden="true"></span><span class="pinfo"><span class="pname"></span><span class="pcaps"></span></span></div>
+      <div id="pBottom" class="player"><span class="emblem" aria-hidden="true"></span><span class="pinfo"><span class="pname"></span><span class="pcaps"></span></span></div>
+      <p id="gStatus" class="gstatus" role="status" aria-live="polite"></p>
+      <div class="gmenu">
+        <button id="gMore" class="burger" type="button" aria-label="Opciones de la partida" aria-expanded="false" aria-controls="gbtns">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <div id="gbtns" class="gbtns" hidden>
           <button id="gMenu" class="ghost" type="button">Menú</button>
           <button id="gUndo" class="ghost" type="button">Deshacer</button>
           <button id="gFlip" class="ghost" type="button">Girar</button>

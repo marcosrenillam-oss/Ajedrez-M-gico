@@ -40,6 +40,13 @@ const side = (c) => app.pack.sides[c].name;
 const isAiTurn = () => g.vs === 'ai' && g.chess.turn() !== g.human;
 
 export function init() {
+  // Opciones recogidas tras el botón de tres rayas.
+  const more = $('#gMore'), list = $('#gbtns');
+  const openMenu = (on) => { list.hidden = !on; more.setAttribute('aria-expanded', String(on)); };
+  more.addEventListener('click', (e) => { e.stopPropagation(); openMenu(list.hidden); });
+  list.addEventListener('click', (e) => { if (e.target.closest('button')) openMenu(false); });
+  addEventListener('pointerdown', (e) => { if (!list.hidden && !e.target.closest('.gmenu')) openMenu(false); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') openMenu(false); });
   $('#gMenu').addEventListener('click', leaveGame);
   $('#gUndo').addEventListener('click', undo);
   $('#gFlip').addEventListener('click', () => app.setYaw(app.yaw === 0 ? Math.PI : 0));
@@ -162,6 +169,12 @@ function captured() {
   return by;
 }
 
+// Emblemas de los bandos: estrella radiante para la Luz, luna con serpiente para la Sombra.
+const EMBLEM = {
+  w: '<svg viewBox="0 0 48 48"><path d="M24 5l3.6 12.4L40 14l-8.4 10L40 34l-12.4-3.4L24 43l-3.6-12.4L8 34l8.4-10L8 14l12.4 3.4z" /><circle cx="24" cy="24" r="4.5" /></svg>',
+  b: '<svg viewBox="0 0 48 48"><path d="M30 7a17 17 0 1 0 11 29A15 15 0 0 1 30 7z" /><path d="M17 31c3-2 1.5-6 4.5-8s6 1 8.5-1.5" /><circle cx="31" cy="21" r="1.4" /></svg>',
+};
+
 function playerName(c) {
   if (g.vs === 'friend') return app.pack.sides[c].label;
   return c === g.human ? 'Tú' : `Máquina (${LEVEL[g.level]})`;
@@ -175,6 +188,7 @@ function refresh(status) {
   const bottom = g.vs === 'ai' ? g.human : app.yaw === 0 ? 'w' : 'b';
   for (const [slot, c] of [['#pBottom', bottom], ['#pTop', bottom === 'w' ? 'b' : 'w']]) {
     const el = $(slot);
+    if (el.dataset.color !== c) $('.emblem', el).innerHTML = EMBLEM[c];
     el.dataset.color = c;
     el.classList.toggle('active', !g.over && turn === c);
     $('.pname', el).textContent = playerName(c);
@@ -186,8 +200,7 @@ function refresh(status) {
   if (!msg) {
     if (g.over) msg = g.result;
     else if (g.chess.inCheck()) msg = `¡Jaque a ${side(turn)}!`;
-    else if (g.vs === 'ai') msg = turn === g.human ? 'Te toca mover' : 'La máquina está pensando…';
-    else msg = `Juega ${side(turn)}`;
+    // El turno ya lo dice el emblema iluminado: solo se avisa del jaque y del final.
   }
   $('#gStatus').textContent = msg;
   $('#gUndo').disabled = busy || g.over || g.chess.history().length === 0 || (g.vs === 'ai' && isAiTurn());
@@ -288,7 +301,7 @@ async function play(mv) {
   busy = true;
   selected = null;
   clearTargets();
-  refresh(`${m.san}`);
+  refresh();
   try {
     if (m.flags.includes('k') || m.flags.includes('q')) {
       const r = m.color === 'w' ? '1' : '8';

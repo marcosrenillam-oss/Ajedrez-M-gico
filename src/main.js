@@ -50,7 +50,7 @@ function freeRect() {
   // dos columnas laterales y se reserva el mismo margen a cada lado.
   if (app.mode === 'game' && w > h * 1.1) {
     let side = 0;
-    for (const el of document.querySelectorAll('#pTop, #pBottom, #gStatus, .gbtns')) {
+    for (const el of document.querySelectorAll('#pTop, #pBottom, .gmenu')) {
       if (!el.getClientRects().length) continue;
       const b = el.getBoundingClientRect();
       if (b.width === 0) continue;
