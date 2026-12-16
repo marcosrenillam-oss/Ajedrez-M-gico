@@ -3,7 +3,7 @@
 // El guion de cada uno está en docs/animaciones.md.
 import * as THREE from 'three';
 import { template, Actor } from '../core/actor.js';
-import { ease, burst, shockwave, shatter, volumePoints, spriteTexture } from '../core/fx.js';
+import { ease, burst, shockwave, shatter, volumePoints, spriteTexture, glowMaterial } from '../core/fx.js';
 import { beam, dome, column, stream, smoke } from '../core/spells.js';
 import { squarePos } from '../core/squares.js';
 import { sfx, buzz } from '../core/audio.js';
@@ -143,7 +143,7 @@ export function fxWarmGroup() {
   const inst = (m) => { const im = new THREE.InstancedMesh(SHARD, m, 1); im.frustumCulled = false; return im; };
   const stone = new THREE.InstancedMesh(CHUNK, MAT.stone, 1);
   stone.frustumCulled = false;
-  g.add(inst(MAT.crystal), inst(MAT.ice), inst(MAT.mask), new THREE.Mesh(SOCK[0], MAT.sock), stone, makeBird(), new THREE.Mesh(FROST, MAT.frost), new THREE.Mesh(PILE, MAT.ash));
+  g.add(inst(MAT.crystal), inst(MAT.ice), inst(MAT.mask), new THREE.Mesh(SOCK[0], MAT.sock), stone, makeBird(), new THREE.Mesh(FROST, MAT.frost), new THREE.Mesh(PILE, MAT.ash), new THREE.Mesh(SHARD, glowMaterial('#ffffff')));
   return g;
 }
 
@@ -498,9 +498,11 @@ const D = {
     const pose = { k: 0 };
     const L = A?.layer((A, t, w) => {
       const R = A.rig, k = pose.k;
-      A.lift.y -= 0.2 * k * w;
-      A.turn(R.L.thigh, -1.25 * k, 0, 0, w); A.turn(R.R.thigh, -1.25 * k, 0, 0, w);
-      A.turn(R.L.shin, 1.9 * k, 0, 0, w); A.turn(R.R.shin, 1.9 * k, 0, 0, w);
+      // De rodillas: muslos casi verticales y espinillas planas en el suelo; la cadera baja
+      // lo que mide la espinilla.
+      A.lift.y -= 0.25 * k * w;
+      A.turn(R.L.thigh, -0.3 * k, 0, 0, w); A.turn(R.R.thigh, -0.2 * k, 0, 0, w);
+      A.turn(R.L.shin, 1.5 * k, 0, 0, w); A.turn(R.R.shin, 1.55 * k, 0, 0, w);
       A.turn(R.chest, 0.3 * k, 0, 0, w); A.turn(R.head, 0.25 * k, 0, 0, w);
       A.turn(R.L.upper, 0.1 * k, 0, -0.2 * k, w); A.turn(R.R.upper, 0.1 * k, 0, 0.2 * k, w);
     }, { fade: 0 });

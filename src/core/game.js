@@ -6,10 +6,12 @@ import { Chess } from 'chess.js';
 import { START, squarePos } from './squares.js';
 import { ease, burst, shatter, volumePoints, shockwave, spriteTexture } from './fx.js';
 import { sfx, buzz } from './audio.js';
+import { column, stream, smoke } from './spells.js';
 
 // Color de la magia de cada bando: azul la luz (blancas), verde la sombra (negras).
 const FIRE = '#6cb6ff';
 const ICE = '#3fdc8a';
+const LUZ = FIRE, SOMBRA = ICE;
 const restYaw = (color) => (color === 'white' ? Math.PI : 0);
 const yawTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 const shortAngle = (from, to) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -643,24 +645,195 @@ export class Board {
   }
 
 
-  // Coronación: el peón se convierte en la pieza elegida con un destello.
+  // Coronación: el peón sube en una columna de luz (Luz) o de humo negro (Sombra) y de ella
+  // baja la pieza elegida.
   async promote(sq, type) {
     const old = this.pieces.get(sq);
     const color = old.userData.color;
     const np = this.makePiece(type, color, sq);
-    np.position.copy(squarePos(sq));
+    const base = squarePos(sq);
+    np.position.copy(base);
     np.scale.setScalar(0.001);
     this.group.add(np);
-    this.flash(np.position.clone().setY(1), color === 'black' ? ICE : FIRE, 40, 0.6);
-    burst(this.scene, this.clock, { origin: np.position.clone().setY(0.7), color: '#ffb060', count: 90, speed: 2.5, up: 2.5, life: 1, size: 0.12 });
-    await Promise.all([
-      this.clock.tween(0.25, (t) => old.scale.setScalar(Math.max(0.001, 1 - t)), ease.in),
-      this.clock.tween(0.5, (t) => np.scale.setScalar(Math.max(0.001, t)), ease.outBack),
-    ]);
-    this.group.remove(old);
     this.pieces.set(sq, np);
+    if (this.animated === false) {
+      this.group.remove(old);
+      this.flash(base.clone().setY(1), color === 'black' ? SOMBRA : LUZ, 30, 0.5);
+      await this.clock.tween(0.3, (t) => np.scale.setScalar(Math.max(0.001, t)), ease.outBack);
+      return;
+    }
+    const dark = color === 'black';
+    const tint = dark ? SOMBRA : LUZ;
+    if (this.cinematic) {
+      // Plano bajo y algo girado: se ve la columna entera, de la casilla hacia arriba.
+      const d = this.camDir ?? new THREE.Vector3(0, 0, 1);
+      this.orbit = Math.atan2(d.x, d.z) + 0.55;
+      this.pitch = 1.18;
+      this.focus.copy(base).setY(1.3);
+      this.span = { w: 3, h: 4.2 };
+    }
+    if (!this.silent) { sfx('transform'); buzz(15); }
+    column(this.scene, this.clock, { origin: base, color: dark ? '#25764d' : '#d8ecff', height: 7, radius: 0.42, life: 2.3 });
+    shockwave(this.scene, this.clock, { origin: base.clone().setY(0.03), color: tint, radius: 1.2, life: 0.5 });
+    stream(this.scene, this.clock, {
+      life: 1.9, every: 0.045,
+      emit: dark
+        ? () => smoke(this.scene, this.clock, { origin: base.clone().setY(0.1), color: Math.random() < 0.7 ? '#07080a' : '#143024', count: 5, size: 0.5, up: 3, life: 1.4, speed: 0.22, spread: 0.26 })
+        : () => burst(this.scene, this.clock, { origin: base.clone().setY(0.1), color: Math.random() < 0.5 ? '#ffffff' : tint, count: 5, speed: 0.25, up: 4.2, gravity: 0, life: 0.95, size: 0.1, spread: 0.32 }),
+    });
+    const glow = this.light(tint, 5, 1.6);
+    const top = base.clone().setY(1.7);
+    const y0 = old.position.y, r0 = old.rotation.y;
+    // El peón sube girando y se disuelve en lo alto.
+    await this.clock.tween(0.85, (t) => {
+      old.position.y = y0 + 1.7 * t;
+      old.rotation.y = r0 + t * 5;
+      old.scale.setScalar(Math.max(0.001, 1 - t * 0.85));
+      glow.set(16 * Math.min(1, t * 3), top);
+    }, ease.in);
+    this.group.remove(old);
+    old.position.y = y0; old.rotation.y = r0; old.scale.setScalar(1);
+    this.flash(top, tint, 45, 0.5);
+    burst(this.scene, this.clock, { origin: top, color: dark ? '#7dffb6' : '#ffffff', count: 60, speed: 2.2, up: 0.6, life: 0.7, size: 0.11, additive: true });
+    if (!this.silent) sfx('morph');
+    // La pieza nueva baja por la columna.
+    const ry = np.rotation.y;
+    await this.clock.tween(0.75, (t) => {
+      np.position.y = base.y + 1.7 * (1 - t);
+      np.rotation.y = ry - (1 - t) * 4;
+      np.scale.setScalar(Math.max(0.001, ease.outBack(Math.min(1, t * 1.5))));
+      glow.set(16 * (1 - t * 0.6), np.position.clone().setY(np.position.y + 0.9));
+    }, ease.out);
+    np.position.copy(base);
+    np.rotation.y = ry;
+    np.scale.setScalar(1);
+    shockwave(this.scene, this.clock, { origin: base.clone().setY(0.03), color: tint, radius: 1, life: 0.45 });
+    if (!this.silent) { sfx('place'); buzz(10); }
+    await this.clock.tween(0.35, (t) => glow.set(6 * (1 - t), top));
+    glow.free();
+    if (this.cinematic) { this.endCam(); this.focus.set(0, 0, 0); this.zoom = 1; }
   }
 
+  // Enroque: el rey anda dos casillas y la torre se desliza a su lado, a la vez, en un plano
+  // que encuadra a los dos.
+  async castle(kf, kt, rf, rt) {
+    if (this.animated === false) { await Promise.all([this.move(kf, kt), this.move(rf, rt)]); return; }
+    const K = this.pieces.get(kf), R = this.pieces.get(rf);
+    this.pieces.delete(kf); this.pieces.delete(rf);
+    this.pieces.set(kt, K); this.pieces.set(rt, R);
+    await Promise.all([this.home(K, kf), this.home(R, rf)]);
+    const cine = this.cinematic;
+    if (cine) {
+      this.focus.copy(squarePos(kf)).lerp(squarePos(rf), 0.5).setY(0.6);
+      this.zoom = 0.7;
+    }
+    this.cinematic = false; // cada pieza no mueve la cámara por su cuenta
+    try {
+      await Promise.all([this.act(K, kt, null), this.clock.wait(0.2).then(() => this.act(R, rt, null))]);
+    } finally {
+      this.cinematic = cine;
+      if (cine) { this.focus.set(0, 0, 0); this.zoom = 1; }
+    }
+  }
+
+  // El rey amenazado brilla en rojo (cada material se clona un momento: el color es solo suyo).
+  async redPulse(K, T = 1.3) {
+    const p = K.position.clone();
+    const red = new THREE.Color('#ff2a1a');
+    const swaps = [];
+    K.traverse((o) => {
+      if (!o.isMesh || !o.material?.emissive) return;
+      const m = o.material.clone();
+      swaps.push([o, o.material, m]);
+      o.material = m;
+    });
+    const glow = this.light('#ff3322', 4, 1.6);
+    shockwave(this.scene, this.clock, { origin: p.clone().setY(0.03), color: '#ff4030', radius: 1, life: 0.55 });
+    burst(this.scene, this.clock, { origin: p.clone().setY(0.4), color: '#ff5040', count: 30, speed: 0.6, up: 1.6, life: 0.8, size: 0.09, spread: 0.25 });
+    try {
+      await this.clock.tween(T, (_, raw) => {
+        const k = Math.sin(raw * Math.PI) * (0.75 + 0.25 * Math.sin(raw * Math.PI * 6));
+        for (const [, , m] of swaps) { m.emissive.copy(red); m.emissiveIntensity = 1.4 * k; }
+        glow.set(14 * k, p.clone().setY(1));
+      }, ease.linear);
+    } finally {
+      for (const [o, m0, m] of swaps) { o.material = m0; m.dispose(); }
+      glow.free();
+    }
+  }
+
+  // Jaque: el rey amenazado brilla en rojo y la cámara se acerca un poco.
+  async checkFx(sq) {
+    const K = this.pieces.get(sq);
+    if (!K) return;
+    if (this.cinematic) { this.focus.lerp(K.position.clone().setY(0.6), 0.75); this.zoom = 0.68; }
+    await this.redPulse(K, 1.4);
+    if (this.cinematic) { this.focus.set(0, 0, 0); this.zoom = 1; }
+  }
+
+  // Jaque mate: el rey derrotado muere a cámara lenta, queda tumbado y la cámara da una vuelta
+  // lenta alrededor del tablero.
+  async mateFx(sq) {
+    const K = this.pieces.get(sq);
+    if (!K) return;
+    const p = K.position.clone();
+    const pace = this.timeScale ?? 1;
+    const cine = this.cinematic;
+    const out = p.clone().setY(0);
+    const dir = out.lengthSq() > 0.01 ? out.normalize() : new THREE.Vector3(0, 0, 1);
+    if (cine) {
+      // Plano bajo y cerrado sobre el rey, de lado.
+      const side = new THREE.Vector3(-dir.z, 0, dir.x);
+      const cur = this.camDir ?? new THREE.Vector3(0, 0, 1);
+      if (side.dot(cur) < 0) side.negate();
+      this.orbit = Math.atan2(side.x - dir.x * 0.4, side.z - dir.z * 0.4);
+      this.pitch = 1.12;
+      this.focus.copy(p).setY(0.9);
+      this.span = { w: 3.2, h: 3.4 };
+    }
+    if (!this.silent) sfx('check');
+    await this.redPulse(K, 1);
+    this.timeScale = pace * 0.4;
+    this.pieces.delete(sq);
+    if (this.assets.cast?.ready(K)) await this.assets.cast.kill(this, K, dir);
+    else {
+      this.flash(p.clone().setY(1), '#ff3322', 40, 0.8);
+      burst(this.scene, this.clock, { origin: p.clone().setY(0.6), color: '#ff6040', count: 70, speed: 1.5, up: 1.2, life: 1, size: 0.11 });
+      await this.clock.wait(0.6);
+      this.group.remove(K);
+    }
+    this.timeScale = pace;
+    // La figurita del rey vuelve, tumbada en su casilla.
+    K.position.copy(p);
+    K.rotation.set(0, restYaw(K.userData.color), 0);
+    K.scale.setScalar(1);
+    this.group.add(K);
+    this.pieces.set(sq, K);
+    const fall = new THREE.Vector3(dir.z, 0, -dir.x); // eje de caída: el rey cae hacia fuera
+    const q0 = K.quaternion.clone();
+    const q1 = new THREE.Quaternion().setFromAxisAngle(fall, Math.PI / 2).multiply(q0);
+    K.quaternion.copy(q1);
+    K.updateMatrixWorld(true);
+    const lift = -new THREE.Box3().setFromObject(K).min.y + p.y;
+    K.quaternion.copy(q0);
+    if (cine) { this.span = null; this.orbit = null; this.pitch = null; this.focus.set(0, 0, 0); this.zoom = 0.9; }
+    await this.clock.tween(0.55, (t) => {
+      K.quaternion.slerpQuaternions(q0, q1, t);
+      K.position.y = p.y + lift * t;
+    }, ease.in);
+    if (!this.silent) { sfx('place'); buzz(20); }
+    this.shake = Math.max(this.shake ?? 0, 0.06);
+    if (!cine) return;
+    // Vuelta lenta alrededor del tablero.
+    const a0 = Math.atan2((this.camDir ?? new THREE.Vector3(0, 0, 1)).x, (this.camDir ?? new THREE.Vector3(0, 0, 1)).z);
+    this.pitch = 0.95;
+    this.zoom = 1.02;
+    const T = 4.6 / pace;
+    await this.clock.tween(T, (t) => { this.orbit = a0 + t * Math.PI * 2; }, ease.inOut);
+    this.endCam();
+    this.focus.set(0, 0, 0);
+    this.zoom = 1;
+  }
 
   // Partida simulada para la colección: todas las piezas se transforman, se mueven y capturan.
   async play() {
@@ -675,7 +848,7 @@ export class Board {
         if (m.flags.includes('k') || m.flags.includes('q')) {
           const r = m.color === 'w' ? '1' : '8';
           const [rf, rt] = m.flags.includes('k') ? ['h' + r, 'f' + r] : ['a' + r, 'd' + r];
-          await Promise.all([this.move(m.from, m.to), this.move(rf, rt)]);
+          await this.castle(m.from, m.to, rf, rt);
         } else if (m.captured) {
           await this.capture(m.from, m.to, m.flags.includes('e') ? m.to[0] + m.from[1] : m.to);
         } else {

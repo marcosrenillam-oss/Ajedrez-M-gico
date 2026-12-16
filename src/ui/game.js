@@ -316,7 +316,7 @@ async function play(mv) {
     if (m.flags.includes('k') || m.flags.includes('q')) {
       const r = m.color === 'w' ? '1' : '8';
       const [rf, rt] = m.flags.includes('k') ? ['h' + r, 'f' + r] : ['a' + r, 'd' + r];
-      await Promise.all([board.move(m.from, m.to), board.move(rf, rt)]);
+      await board.castle(m.from, m.to, rf, rt);
     } else if (m.captured) {
       const victim = m.flags.includes('e') ? m.to[0] + m.from[1] : m.to;
       if (settings.duels === 'off') await board.quickCapture(m.from, m.to, victim);
@@ -324,22 +324,39 @@ async function play(mv) {
     } else {
       await board.move(m.from, m.to);
     }
-    if (m.promotion) { sfx('transform'); await board.promote(m.to, NAMES[m.promotion]); }
+    if (m.promotion) await board.promote(m.to, NAMES[m.promotion]);
   } catch {
     // Si la escena cambió a mitad (p. ej. se salió al menú), se reconstruye desde la posición.
     if (app.mode === 'game') board.setupFen(g.chess.fen());
   }
   board.timeScale = pace;
   if (app.mode !== 'game' || app.current.board !== board) return;
+  const c = g.chess;
+  // Jaque (o mate): el rey amenazado brilla en rojo; en el mate muere a cámara lenta.
+  if (c.inCheck() && settings.duels !== 'off') {
+    persist();
+    try {
+      if (c.isCheckmate()) await board.mateFx(kingSquare(c.turn()));
+      else { sfx('check'); buzz([20, 40, 20]); await board.checkFx(kingSquare(c.turn())); }
+    } catch { /* se salió a mitad */ }
+    board.timeScale = pace;
+    if (app.mode !== 'game' || app.current.board !== board) return;
+  }
   busy = false;
   afterMove();
+}
+
+function kingSquare(color) {
+  let sq = null;
+  g.chess.board().forEach((row, r) => row.forEach((p, f) => { if (p?.type === 'k' && p.color === color) sq = 'abcdefgh'[f] + (8 - r); }));
+  return sq;
 }
 
 function afterMove() {
   const c = g.chess;
   persist();
   if (c.isGameOver()) return finish();
-  if (c.inCheck()) { sfx('check'); buzz([20, 40, 20]); }
+  if (c.inCheck() && settings.duels === 'off') { sfx('check'); buzz([20, 40, 20]); }
   if (g.vs === 'friend' && settings.flip) app.setYaw(viewYawFor(c.turn()));
   refresh();
   if (isAiTurn()) askAi();

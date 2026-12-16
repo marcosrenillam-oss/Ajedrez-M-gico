@@ -54,7 +54,9 @@ export function humanoid(root) {
   const bones = bonesOf(root);
   const { pos } = measure(root, bones);
   const tops = bones.filter((b) => !b.parent?.isBone).sort((a, b) => descendants(b) - descendants(a));
-  const hips = tops[0];
+  // Algunos esqueletos traen un hueso raíz con un solo hijo encima de la cadera de verdad.
+  let hips = tops[0];
+  while (boneKids(hips).length === 1) hips = boneKids(hips)[0];
   const P = (b) => pos.get(b);
   const hk = boneKids(hips);
   const spine0 = hk.reduce((a, b) => (P(b).y > P(a).y ? b : a));
