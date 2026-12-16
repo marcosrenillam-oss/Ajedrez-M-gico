@@ -1,5 +1,5 @@
 // Caché para jugar sin conexión: primero red para el HTML, primero caché para lo demás.
-const CACHE = 'magic-chess-v1';
+const CACHE = 'magic-chess-v2';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest', './icons/icon-192.png', './img/carga-s.webp'])).then(() => self.skipWaiting()));
 });
