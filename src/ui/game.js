@@ -72,7 +72,8 @@ export function enter(board, data) {
   thinkingToken++;
   worker ??= new Worker(new URL('../ai.worker.js', import.meta.url), { type: 'module' });
   board.setupFen(g.chess.fen());
-  board.timeScale = settings.duels === 'fast' ? 1.8 : 1;
+  // Ritmo normal algo por debajo del tiempo real (punto medio pedido); «Rápidas» casi el doble.
+  board.timeScale = settings.duels === 'fast' ? 1.7 : 0.88;
   board.animated = settings.duels !== 'off';
   board.silent = false;
   board.cinematic = true; // la cámara se acerca a cada jugada

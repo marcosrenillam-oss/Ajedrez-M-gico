@@ -99,8 +99,23 @@ export function serpent(root) {
 
 // ---------- Plantilla y actores ----------
 // Prepara un modelo con esqueleto para clonarlo luego: altura, centrado y materiales.
-export function template(gltf, { height, kind = 'humanoid' }) {
-  const model = gltf.scene;
+// bones: mapa de papeles → nombres de hueso (texto o lista), para criaturas que no son personas.
+// yaw: gira el modelo para que mire a +Z (algunos vienen de lado).
+function named(root, spec) {
+  const by = new Map();
+  root.traverse((o) => { if (o.isBone) by.set(o.name, o); });
+  const pick = (v) => (typeof v === 'string' ? by.get(v) ?? null : Array.isArray(v) ? v.map(pick).filter(Boolean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pick(x)])) : v);
+  return { kind: 'named', ...pick(spec) };
+}
+
+export function template(gltf, { height, kind = 'humanoid', bones = null, yaw = 0 }) {
+  let model = gltf.scene;
+  if (yaw) {
+    const wrap = new THREE.Group();
+    model.rotation.y = yaw;
+    wrap.add(model);
+    model = wrap;
+  }
   model.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -108,7 +123,7 @@ export function template(gltf, { height, kind = 'humanoid' }) {
       o.frustumCulled = false; // la caja de un modelo con huesos no sigue a la animación
     }
   });
-  const rig = kind === 'serpent' ? serpent(model) : kind === 'humanoid' ? humanoid(model) : { kind };
+  const rig = bones ? named(model, bones) : kind === 'serpent' ? serpent(model) : kind === 'humanoid' ? humanoid(model) : { kind };
   const { box } = measure(model, bonesOf(model));
   const s = height / (box.max.y - box.min.y);
   const c = box.getCenter(new THREE.Vector3());

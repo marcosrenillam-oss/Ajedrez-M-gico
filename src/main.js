@@ -298,7 +298,8 @@ let ffBusy = false;
 let frame = 0;
 renderer.setAnimationLoop((now) => {
   timer.update(now);
-  const dt = Math.min(timer.getDelta(), 1 / 20);
+  // Hasta 10 fps el reloj va a tiempo real: si el móvil va justo, la animación no se ralentiza.
+  const dt = Math.min(timer.getDelta(), 1 / 10);
   if (!ffBusy) tick(dt);
 });
 function tick(dt) {
