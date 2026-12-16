@@ -75,7 +75,7 @@ export function enter(board, data) {
   board.timeScale = settings.duels === 'fast' ? 1.8 : 1;
   board.animated = settings.duels !== 'off';
   board.silent = false;
-  board.cinematic = false;
+  board.cinematic = true; // la cámara se acerca a cada jugada
   app.view = app.boardView('game');
   buildMarks(board);
   app.setYaw(viewYawFor(g.chess.turn()), true);
@@ -224,7 +224,15 @@ function deselect() {
 }
 
 // Al pulsar sobre una pieza propia se elige al instante y se puede arrastrar.
+// Tocar durante una animación la adelanta.
+let pace = 1;
+function hurry() {
+  const b = app.current?.board;
+  if (b && busy) b.timeScale = pace * 3.5;
+}
+
 export function press({ square }) {
+  if (busy) { hurry(); return false; }
   pressInfo = null;
   if (!canPlay() || !square) return false;
   if (selected && legalTo(selected, square).length) return false;
@@ -299,6 +307,7 @@ async function play(mv) {
   const board = app.current.board;
   const m = g.chess.move(mv);
   busy = true;
+  pace = board.timeScale;
   selected = null;
   clearTargets();
   refresh();
@@ -319,6 +328,7 @@ async function play(mv) {
     // Si la escena cambió a mitad (p. ej. se salió al menú), se reconstruye desde la posición.
     if (app.mode === 'game') board.setupFen(g.chess.fen());
   }
+  board.timeScale = pace;
   if (app.mode !== 'game' || app.current.board !== board) return;
   busy = false;
   afterMove();

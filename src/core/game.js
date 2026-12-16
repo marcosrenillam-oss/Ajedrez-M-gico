@@ -115,6 +115,13 @@ export class Board {
   explode(sq, dir = new THREE.Vector3()) {
     const victim = this.pieces.get(sq);
     if (!victim) return;
+    // Si su personaje ya está listo, muere a su manera.
+    if (this.assets.cast?.ready(victim)) {
+      this.pieces.delete(sq);
+      this.assets.cast.kill(this, victim, dir);
+      this.shake = 0.1;
+      return;
+    }
     const b = squarePos(sq);
     const h = this.height[victim.userData.type] ?? 1;
     const color = victim.userData.color === 'black' ? ICE : FIRE;
@@ -248,9 +255,10 @@ export class Board {
   async act(p, to, victimSq) {
     const role = this.role(p);
     const goal = squarePos(victimSq ?? to);
-    if (this.cinematic) { this.focus.copy(p.position).lerp(goal, 0.5); this.zoom = victimSq ? 0.55 : 0.62; }
+    if (this.cinematic) { this.focus.copy(p.position).lerp(goal, 0.5); this.zoom = victimSq ? 0.6 : 0.76; }
     try {
-      if (role.magic) await this.magicAct(p, to, victimSq, role);
+      if (this.assets.cast?.ready(p)) await this.assets.cast.act(this, p, to, victimSq);
+      else if (role.magic) await this.magicAct(p, to, victimSq, role);
       else if (role.warrior) await this.warriorAct(p, to, victimSq, role);
       else if (role.rider) await this.riderAct(p, to, victimSq);
       else await this.growAct(p, to, victimSq, role.grow ?? 1.3);

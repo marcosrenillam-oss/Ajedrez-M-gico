@@ -57,3 +57,9 @@ export function boxOf(obj) {
   return new THREE.Box3().setFromObject(obj);
 }
 
+
+// Un solo GLB, con caché (para los personajes que se cargan en segundo plano).
+export function loadGLB(url) {
+  if (!cache.has(url)) cache.set(url, loader.loadAsync(url));
+  return cache.get(url);
+}

@@ -12,6 +12,7 @@ import { app, $ } from './app.js';
 import { unlock, playMusic, sfx } from './core/audio.js';
 import { loadModels } from './packs/assets.js';
 import { MAGOS, prepare, buildWorld } from './packs/magos.js';
+import { createCast } from './packs/magos-cast.js';
 import * as home from './ui/home.js';
 import * as collection from './ui/collection.js';
 import * as game from './ui/game.js';
@@ -383,6 +384,17 @@ window.__ff = async (sec) => {
   }
   ffBusy = false;
 };
+// Para pruebas: detiene el bucle y avanza la escena paso a paso (fotogramas exactos).
+window.__step = (dt) => {
+  ffBusy = true;
+  clock.update(dt * (app.current.board.timeScale ?? 1));
+  app.world?.update(dt, (elapsed += dt));
+  for (const h of app.hooks) h(dt, elapsed);
+  camera.updateMatrixWorld();
+  renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
+};
+window.__resume = () => { ffBusy = false; };
 window.__app = app;
 app.THREE = THREE;
 window.__tap = (square) => MODES[app.mode]?.tap?.({ square, object: null });
@@ -434,6 +446,19 @@ async function warmup() {
   tmp.update(10);
 }
 
+async function warmActor(A) {
+  A.root.position.set(0, -50, 0);
+  scene.add(A.root);
+  A.update(0);
+  A.model.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (o.material[k]) renderer.initTexture(o.material[k]);
+  });
+  try { await renderer.compileAsync(A.root, camera, scene); } catch { /* se compilará al usarse */ }
+  scene.remove(A.root);
+  A.dispose();
+}
+
 async function boot() {
   const t0 = performance.now();
   let gltf;
@@ -456,6 +481,7 @@ async function boot() {
   scene.environmentIntensity = 0.45;
   app.world = buildWorld({ scene, quality: settings.quality, boardBox: assets.boardBox });
   assets.fxLights = app.world.fxLights;
+  assets.cast = createCast(assets);
   scene.userData.camera = camera;
   baseObjects = new Set(scene.children);
   // Sube a la GPU antes de enseñar nada, para que el primer giro no dé tirones.
@@ -463,6 +489,9 @@ async function boot() {
   await app.show(first === 'game' ? 'game' : first === 'collection' ? 'collection' : 'home', { data: first === 'game' ? { vs: 'friend' } : params.has('cview') ? { view: params.get('cview') } : undefined });
   app.intro = !!splash && !params.has('nosplash');
   await warmup();
+  // Los personajes animados se cargan después, sin bloquear: cada uno se sube a la GPU y se
+  // compila antes de usarse, así su primera aparición no da tirones.
+  assets.cast.preload(warmActor).then(() => { app.castReady = true; });
   if (bar) bar.style.transform = 'scaleX(1)';
   if ($('#splashPct')) $('#splashPct').textContent = '100%';
   if (!splash) return;

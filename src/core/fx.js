@@ -47,11 +47,11 @@ export function spriteTexture() {
 }
 
 // Chispas/polvo: una nube de puntos que sale disparada y se apaga.
-export function burst(scene, clock, { origin, color = '#fff', count = 80, speed = 3, up = 2, size = 0.09, life = 0.9, gravity = -4, square = false, additive = true }) {
+export function burst(scene, clock, { origin, color = '#fff', count = 80, speed = 3, up = 2, size = 0.09, life = 0.9, gravity = -4, square = false, additive = true, wind = null, spread = 0, opacity = 1 }) {
   const pos = new Float32Array(count * 3);
   const vel = [];
   for (let i = 0; i < count; i++) {
-    pos.set([origin.x, origin.y, origin.z], i * 3);
+    pos.set([origin.x + (Math.random() - 0.5) * spread, origin.y + (Math.random() - 0.5) * spread, origin.z + (Math.random() - 0.5) * spread], i * 3);
     const dir = new THREE.Vector3().randomDirection();
     dir.y = Math.abs(dir.y) * 0.6 + 0.2;
     vel.push(dir.multiplyScalar(speed * (0.3 + Math.random())).add(new THREE.Vector3(0, up * Math.random(), 0)));
@@ -69,12 +69,13 @@ export function burst(scene, clock, { origin, color = '#fff', count = 80, speed 
     t += dt;
     for (let i = 0; i < count; i++) {
       vel[i].y += gravity * dt;
+      if (wind) vel[i].addScaledVector(wind, dt);
       vel[i].multiplyScalar(1 - 1.5 * dt);
       pos[i * 3] += vel[i].x * dt; pos[i * 3 + 1] += vel[i].y * dt; pos[i * 3 + 2] += vel[i].z * dt;
       if (pos[i * 3 + 1] < 0.02) { pos[i * 3 + 1] = 0.02; vel[i].y *= -0.3; }
     }
     geo.attributes.position.needsUpdate = true;
-    mat.opacity = 1 - Math.min(1, t / life) ** 2;
+    mat.opacity = opacity * (1 - Math.min(1, t / life) ** 2);
     if (t >= life) { scene.remove(pts); geo.dispose(); mat.dispose(); return false; }
   });
 }

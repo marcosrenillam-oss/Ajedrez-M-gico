@@ -184,6 +184,14 @@ const SFX = {
   lose: () => [7, 3, 0, -5].forEach((st, i) => tone({ f: 330 * 2 ** (st / 12), t: i * 0.22, d: 0.6, v: 0.11, type: 'triangle', wet: 0.5 })),
   draw_game: () => [0, 5, 7, 5].forEach((st, i) => tone({ f: 392 * 2 ** (st / 12), t: i * 0.16, d: 0.4, v: 0.1, type: 'triangle', wet: 0.4 })),
   swoosh: () => noise({ f: 300, f2: 1500, q: 0.6, a: 0.1, d: 0.15, v: 0.12, wet: 0.2 }),
+  // Hechizos de los personajes.
+  curse: () => { tone({ f: 220, f2: 880, d: 0.18, v: 0.12, type: 'sawtooth', wet: 0.3 }); noise({ f: 1800, f2: 400, q: 1.4, a: 0.02, d: 0.45, v: 0.3, wet: 0.35 }); tone({ f: 110, f2: 55, t: 0.05, d: 0.5, v: 0.25, wet: 0.4 }); },
+  shield: () => { [0, 4, 7].forEach((st, i) => tone({ f: 523 * 2 ** (st / 12), t: i * 0.03, d: 0.9, v: 0.08, type: 'sine', wet: 0.6 })); noise({ f: 900, f2: 3000, q: 0.8, a: 0.15, d: 0.4, v: 0.12, wet: 0.4 }); },
+  lift: () => { tone({ f: 330, f2: 990, d: 0.7, v: 0.07, type: 'triangle', wet: 0.5 }); noise({ f: 2000, f2: 5000, q: 3, a: 0.3, d: 0.4, v: 0.05, wet: 0.5 }); },
+  cackle: () => { for (let i = 0; i < 7; i++) { const f = 760 - i * 38; tone({ t: i * 0.105, f, f2: f * 0.72, d: 0.085, v: 0.09, type: 'sawtooth', wet: 0.35 }); noise({ t: i * 0.105, f: 1300 - i * 40, q: 5, d: 0.07, v: 0.12, wet: 0.3 }); } },
+  ascend: () => { [0, 7, 12, 16, 19].forEach((st, i) => tone({ f: 659 * 2 ** (st / 12), t: i * 0.12, d: 1.4 - i * 0.12, v: 0.06, type: 'sine', wet: 0.7 })); },
+  ash: () => noise({ f: 600, f2: 200, q: 0.5, a: 0.3, d: 1.1, v: 0.18, wet: 0.4 }),
+  swirl: () => { for (let i = 0; i < 4; i++) noise({ t: i * 0.14, f: 500 + i * 300, f2: 1500 + i * 400, q: 1.2, a: 0.06, d: 0.12, v: 0.14, wet: 0.3 }); },
 };
 
 export function sfx(name, ...args) {
