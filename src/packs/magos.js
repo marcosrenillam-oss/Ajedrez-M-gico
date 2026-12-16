@@ -23,7 +23,7 @@ export const MAGOS = {
   sides: { w: { name: 'la Luz', label: 'Luz', color: '#6cb6ff' }, b: { name: 'la Sombra', label: 'Sombra', color: '#3fdc8a' } },
   // Altura de cada pieza (rey > reina > alfil = caballo = torre > peón); la peana nunca pasa de `maxBase` casillas.
   fit: {
-    height: { king: 2.15, queen: 1.9, bishop: 1.5, knight: 1.5, rook: 1.5, pawn: 1.15 },
+    height: { king: 2.4, queen: 2.12, bishop: 1.7, knight: 1.7, rook: 1.68, pawn: 1.3 },
     maxBase: { king: 0.9, queen: 0.9, bishop: 0.86, knight: 0.92, rook: 0.86, pawn: 0.8 },
     stretch: { pawn: 1.12 },
   },
@@ -390,7 +390,7 @@ function candles(count, area, floorY) {
   for (let i = 0; i < count; i++) {
     let x, z;
     do { x = (r() - 0.5) * area.x; z = (r() - 0.5) * area.z; } while (Math.hypot(x, z) < 13);
-    items.push({ x, z, y: Math.hypot(x, z) < 26 ? floorY + 15 + r() * 11 : floorY + 7 + r() * 16, h: 0.5 + r() * 0.6, ph: r() * 6.28, sp: 0.4 + r() * 0.5 });
+    items.push({ x, z, y: floorY + 19 + r() * 11, h: 0.5 + r() * 0.6, ph: r() * 6.28, sp: 0.4 + r() * 0.5 });
   }
   const fpos = new Float32Array(count * 3);
   const fgeo = new THREE.BufferGeometry();
@@ -432,9 +432,11 @@ function brazier(pos) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos3, 3));
   const fire = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ff8a2a', size: 0.7, map: spriteTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   fire.position.y = 3.7;
-  const light = new THREE.PointLight('#ff9a42', 40, 30, 1.6);
-  light.position.y = 4.6;
-  g.add(fire, light);
+  // Resplandor del fuego con un sprite (sin luz real: cada luz extra encarece todos los materiales).
+  const glowS = new THREE.Sprite(new THREE.SpriteMaterial({ map: spriteTexture(), color: '#ff8a32', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  glowS.scale.setScalar(5.5);
+  glowS.position.y = 4.4;
+  g.add(fire, glowS);
   const seeds = Array.from({ length: n }, () => [Math.random() - 0.5, Math.random() - 0.5]);
   g.userData.update = (dt, t) => {
     for (let i = 0; i < n; i++) {
@@ -444,7 +446,7 @@ function brazier(pos) {
       pos3.set([seeds[i][0] * 1.2 * (1 - k), k * 2.2, seeds[i][1] * 1.2 * (1 - k)], i * 3);
     }
     geo.attributes.position.needsUpdate = true;
-    light.intensity = 38 + Math.sin(t * 9 + pos.x) * 5 + Math.sin(t * 23) * 2;
+    glowS.material.opacity = 0.5 + Math.sin(t * 9 + pos.x) * 0.06 + Math.sin(t * 23) * 0.03;
   };
   g.position.copy(pos);
   return g;
@@ -491,8 +493,12 @@ export function buildWorld({ scene, quality, boardBox }) {
   scene.add(floor);
   if (reflect) {
     const mirror = new Reflector(new THREE.PlaneGeometry(W, L), {
-      textureWidth: Math.round(innerWidth * 0.5), textureHeight: Math.round(innerHeight * 0.5), color: '#7a7a80',
+      textureWidth: Math.round(innerWidth * 0.4), textureHeight: Math.round(innerHeight * 0.4), color: '#5e5e66',
     });
+    // El reflejo es tenue y borroso: basta con renderizarlo un fotograma de cada dos.
+    const paint = mirror.onBeforeRender;
+    let odd = 0;
+    mirror.onBeforeRender = function (...args) { if ((odd++ & 1) === 0) paint.apply(this, args); };
     mirror.rotation.x = -Math.PI / 2;
     mirror.position.y = floorY - 0.01;
     scene.add(mirror);
@@ -508,7 +514,8 @@ export function buildWorld({ scene, quality, boardBox }) {
   for (const s of scene.children) s.traverse?.((o) => { if (o.material?.map) o.material.map.needsUpdate = true; });
 
   const lit = candles(low ? 60 : 140, { x: W - 10, z: L - 16 }, floorY);
-  const fires = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => brazier(new THREE.Vector3(sx * 21, floorY, sz * 9))));
+  // Fuera de las diagonales: la cámara del menú mira en diagonal y no deben quedar tras el título.
+  const fires = [[-27, 0], [27, 0], [0, -34], [0, 34]].map(([x, z]) => brazier(new THREE.Vector3(x, floorY, z)));
   const dust = motes(low ? 80 : 220, floorY);
   scene.add(lit, dust, ...fires);
 
@@ -517,7 +524,7 @@ export function buildWorld({ scene, quality, boardBox }) {
   const key = new THREE.DirectionalLight('#ffe2b8', 2.3);
   key.position.set(4, 16, 7);
   key.castShadow = !low;
-  key.shadow.mapSize.setScalar(small ? 1024 : 2048);
+  key.shadow.mapSize.setScalar(quality === 'high' ? 2048 : 1024);
   Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 2, far: 40 });
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.02;
@@ -529,12 +536,16 @@ export function buildWorld({ scene, quality, boardBox }) {
   moon2.position.set(3, 9, 16);
   scene.add(moon2);
   const glow = [];
-  for (const [x, z] of [[-8, -8], [8, 8], [8, -8], [-8, 8], [-22, 0], [22, 0], [0, -30], [0, 30]]) {
-    const l = new THREE.PointLight('#ffbf70', 30, 34, 1.5);
+  for (const [x, z] of [[-12, -9], [12, 9], [12, -9], [-12, 9]]) {
+    const l = new THREE.PointLight('#ffbf70', 44, 44, 1.5);
     l.position.set(x, floorY + 16, z);
     scene.add(l);
     glow.push(l);
   }
+
+  // Luces fijas para los hechizos (apagadas hasta que una jugada las usa).
+  const fxLights = Array.from({ length: 3 }, () => new THREE.PointLight('#ffffff', 0, 5, 1.8));
+  scene.add(...fxLights);
 
   return {
     update(dt, t) {
@@ -542,7 +553,8 @@ export function buildWorld({ scene, quality, boardBox }) {
       dust.userData.update(dt);
       for (const f of fires) f.userData.update(dt, t);
       for (const s of sway) s.pivot.rotation.x = Math.sin(t * 0.6 + s.phase) * 0.035;
-      glow.forEach((l, i) => { l.intensity = 30 + Math.sin(t * 5 + i) * 2 + Math.sin(t * 11.7 + i * 2) * 1; });
+      glow.forEach((l, i) => { l.intensity = 44 + Math.sin(t * 5 + i) * 2.5 + Math.sin(t * 11.7 + i * 2) * 1.2; });
     },
+    fxLights,
   };
 }

@@ -30,16 +30,20 @@
         filter: drop-shadow(0 2px 10px rgba(0,0,0,.8)); }
       .sp-brand p { margin: .4em 0 0; font-size: clamp(.85rem, 2vw, 1.15rem); letter-spacing: .5em; text-indent: .5em; color: #d8c49a; text-shadow: 0 1px 6px #000; }
       .sp-foot { position: absolute; z-index: 1; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 5vh); display: grid; justify-items: center; gap: 14px; }
-      .sp-bar { width: min(70vw, 560px); height: 14px; padding: 2px; border-radius: 99px; border: 1px solid rgba(235,230,220,.75);
-        background: rgba(8,10,18,.65); box-shadow: 0 0 18px rgba(0,0,0,.6), inset 0 0 6px rgba(0,0,0,.8); box-sizing: border-box; }
-      .sp-bar i { display: block; height: 100%; border-radius: 99px; transform: scaleX(.02); transform-origin: left; transition: transform .3s ease;
-        background: linear-gradient(180deg, #ffffff, #c9ced8 45%, #8e95a3 55%, #e9ecf2); box-shadow: 0 0 10px rgba(255,255,255,.7); }
-      .sp-msg { margin: 0; font-size: clamp(.95rem, 2.2vw, 1.25rem); letter-spacing: .42em; text-indent: .42em; text-transform: uppercase; color: #efe6d2; text-shadow: 0 1px 8px #000; min-height: 1.4em; text-align: center; }
+      .sp-bar { position: relative; width: min(56vw, 520px); height: 12px; box-sizing: border-box; padding: 3px 9px;
+        background: linear-gradient(180deg, #f3dba0, #a77a30 55%, #e9cd8a);
+        clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%); filter: drop-shadow(0 2px 8px rgba(0,0,0,.8)); }
+      .sp-bar::before { content: ''; position: absolute; inset: 1.5px; background: #060a18;
+        clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%); }
+      .sp-bar i { position: relative; display: block; height: 100%; transform: scaleX(.02); transform-origin: left; transition: transform .35s ease;
+        background: linear-gradient(90deg, #3f86ff, #9fd2ff 50%, #3fdc8a); box-shadow: 0 0 10px #8fc6ff; }
+      .sp-msg { margin: 0; font-size: clamp(.9rem, 1.6vw, 1.1rem); font-weight: 600; letter-spacing: .38em; text-indent: .38em; text-transform: uppercase; color: #efe6d2; text-shadow: 0 1px 8px #000; min-height: 1.4em; text-align: center; }
       .sp-orn { display: flex; align-items: center; gap: 10px; width: min(40vw, 300px); color: #cdb78a; }
       .sp-orn::before, .sp-orn::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #cdb78a); }
       .sp-orn::after { background: linear-gradient(90deg, #cdb78a, transparent); }
       .sp-orn b { width: 9px; height: 9px; border: 1px solid currentColor; transform: rotate(45deg); }
-      .splash.ready .sp-bar { opacity: 0; transition: opacity .3s; }
+      .sp-pct { font-variant-numeric: tabular-nums; letter-spacing: .1em; color: #e9cd8a; }
+      .splash.ready .sp-bar { opacity: 0; transform: scaleX(.6); transition: opacity .35s, transform .35s; }
       .splash.ready .sp-msg { animation: sp-pulse 1.8s ease-in-out infinite; }
       .splash.out { opacity: 0; transform: scale(1.06); pointer-events: none; }
       @keyframes sp-zoom { from { transform: scale(1.08); } to { transform: scale(1); } }
@@ -56,7 +60,7 @@
       <div class="sp-brand"><h1>MAGIC CHESS</h1><p>WIZARDS' DUEL</p></div>
       <div class="sp-foot">
         <div class="sp-bar" aria-hidden="true"><i id="splashBar"></i></div>
-        <p id="splashMsg" class="sp-msg" role="status">Cargando…</p>
+        <p id="splashMsg" class="sp-msg" role="status">Preparando el duelo <span id="splashPct" class="sp-pct">0%</span></p>
         <div class="sp-orn" aria-hidden="true"><b></b></div>
       </div>
     </div>

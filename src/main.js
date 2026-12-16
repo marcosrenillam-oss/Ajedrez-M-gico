@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import '@fontsource/cormorant-garamond/latin-600.css';
 import '@fontsource/alegreya-sans/latin-500.css';
 import './ui.css';
-import { Clockwork } from './core/fx.js';
+import { Clockwork, burst, shockwave, spriteTexture } from './core/fx.js';
 import { Board } from './core/game.js';
 import { squarePos, squareAt } from './core/squares.js';
 import { settings } from './store.js';
@@ -23,6 +23,8 @@ const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = settings.quality !== 'low';
 renderer.shadowMap.type = THREE.PCFShadowMap;
+// La sombra solo se recalcula cuando algo se mueve (ver el bucle).
+renderer.shadowMap.autoUpdate = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.25;
@@ -44,6 +46,20 @@ const shiftGoal = new THREE.Vector2();
 function freeRect() {
   const w = innerWidth, h = innerHeight;
   const r = { w, h, left: 0, right: w, top: 0, bottom: h };
+  // En partida (pantalla apaisada) el tablero va siempre en el centro: los paneles viven en
+  // dos columnas laterales y se reserva el mismo margen a cada lado.
+  if (app.mode === 'game' && w > h * 1.1) {
+    let side = 0;
+    for (const el of document.querySelectorAll('#pTop, #pBottom, #gStatus, .gbtns')) {
+      if (!el.getClientRects().length) continue;
+      const b = el.getBoundingClientRect();
+      if (b.width === 0) continue;
+      side = Math.max(side, b.left < w / 2 ? b.right : w - b.left);
+    }
+    r.left = side + 8;
+    r.right = w - side - 8;
+    return r;
+  }
   for (const el of document.querySelectorAll('[data-dock]')) {
     if (!el.getClientRects().length) continue;
     const outer = el.parentElement?.closest('[data-dock]');
@@ -126,7 +142,8 @@ function fitCamera(soft = false) {
 }
 
 function pixelRatio() {
-  const cap = settings.quality === 'low' ? 1 : settings.quality === 'high' ? 2 : Math.min(innerWidth, innerHeight) < 600 ? 1.6 : 2;
+  // En automático, como mucho 1,5: a más resolución el portátil va justo y apenas se nota.
+  const cap = settings.quality === 'low' ? 1 : settings.quality === 'high' ? 2 : 1.5;
   return Math.min(devicePixelRatio, cap);
 }
 
@@ -181,9 +198,12 @@ app.show = async (mode, { data } = {}) => {
   MODES[prev]?.leave?.();
   app.mode = mode;
   document.body.dataset.mode = mode;
-  const flying = (prev === 'home' && mode === 'game') || (prev === 'game' && mode === 'home');
-  if (!flying) canvas.classList.add('swapping');
-  if (app.current && !flying) await new Promise((r) => setTimeout(r, 120));
+  // Siempre se vuela de una vista a otra; entre menú y partida la escena es la misma, así que
+  // ni siquiera hace falta fundido.
+  const flying = !!prev && !!app.current;
+  const fade = flying && !((prev === 'home' && mode === 'game') || (prev === 'game' && mode === 'home'));
+  if (fade) canvas.classList.add('swapping');
+  if (fade) await new Promise((r) => setTimeout(r, 110));
   if (token !== loadSeq) return;
   // Se limpia todo lo que no sea el escenario fijo (piezas, efectos, peanas…).
   clock.reset();
@@ -202,7 +222,7 @@ app.show = async (mode, { data } = {}) => {
     const to = { pos: camera.position.clone(), target: controls.target.clone() };
     const a = sph(from.pos, from.target), b = sph(to.pos, to.target);
     b.theta = a.theta + Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta));
-    fly = { from, to, a, b, t: 0, dur: mode === 'game' ? 2.1 : 1.6 };
+    fly = { from, to, a, b, t: 0, dur: mode === 'game' ? 1.35 : 1.05 };
     camera.position.copy(from.pos);
     controls.target.copy(from.target);
     shift.copy(from.shift);
@@ -269,12 +289,20 @@ const timer = new THREE.Timer();
 const tmp = new THREE.Vector3();
 let elapsed = 0;
 let ffBusy = false;
+let frame = 0;
 renderer.setAnimationLoop((now) => {
   timer.update(now);
   const dt = Math.min(timer.getDelta(), 1 / 20);
   elapsed += dt;
   if (!app.current || ffBusy) return;
   const { board } = app.current;
+  frame++;
+  renderer.shadowMap.needsUpdate = clock.tweens.length > 0 || !!down || frame % 15 === 0;
+  // Menú: cámara que se mece despacio, entrada con acercamiento y zoom al abrir una ventana.
+  if (app.mode === 'home') {
+    board.zoom = !$('#sheet').hidden ? 0.84 : app.intro ? 1.55 : 1;
+    if (!fly) { app.yaw = Math.PI / 4 + Math.sin(elapsed * 0.11) * 0.22; yawTurning = true; }
+  }
   clock.update(dt * (board.timeScale ?? 1));
   app.world?.update(dt, elapsed);
   if (fly) {
@@ -293,6 +321,7 @@ renderer.setAnimationLoop((now) => {
     applyShift();
     for (const h of app.hooks) h(dt, elapsed);
     renderer.render(scene, camera);
+    renderer.shadowMap.needsUpdate = true;
     if (fly.t >= 1) { fly = null; controls.update(); }
     return;
   }
@@ -383,11 +412,37 @@ const startAudio = () => {
 addEventListener('pointerdown', startAudio, { capture: true });
 addEventListener('keydown', startAudio, { capture: true });
 
+// Compila de antemano los materiales de los efectos (chispas, ondas, rayos) para que el primer
+// hechizo de la partida no dé un tirón mientras la GPU prepara los shaders.
+async function warmup() {
+  const tmp = new Clockwork();
+  const o = new THREE.Vector3(0, -50, 0);
+  burst(scene, tmp, { origin: o, count: 4 });
+  burst(scene, tmp, { origin: o, count: 4, additive: false });
+  burst(scene, tmp, { origin: o, count: 4, square: true });
+  shockwave(scene, tmp, { origin: o, color: '#fff', radius: 1, life: 0.3 });
+  const extra = [
+    new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff', toneMapped: false })),
+    new THREE.Sprite(new THREE.SpriteMaterial({ map: spriteTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })),
+  ];
+  for (const e of extra) { e.position.copy(o); scene.add(e); }
+  try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
+  renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
+  for (const e of extra) scene.remove(e);
+  tmp.update(10);
+  tmp.update(10);
+}
+
 async function boot() {
   const t0 = performance.now();
   let gltf;
   try {
-    gltf = await loadModels(pack.files, (p) => { if (bar) bar.style.transform = `scaleX(${p.toFixed(3)})`; });
+    const pct = $('#splashPct');
+    gltf = await loadModels(pack.files, (p) => {
+      if (bar) bar.style.transform = `scaleX(${(0.02 + p * 0.9).toFixed(3)})`;
+      if (pct) pct.textContent = `${Math.round(p * 90)}%`;
+    });
   } catch (err) {
     console.error(err);
     $('#splashMsg').textContent = 'No se pudo cargar. Revisa la conexión.';
@@ -400,17 +455,21 @@ async function boot() {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.45;
   app.world = buildWorld({ scene, quality: settings.quality, boardBox: assets.boardBox });
+  assets.fxLights = app.world.fxLights;
   scene.userData.camera = camera;
   baseObjects = new Set(scene.children);
   // Sube a la GPU antes de enseñar nada, para que el primer giro no dé tirones.
   const first = params.get('view');
   await app.show(first === 'game' ? 'game' : first === 'collection' ? 'collection' : 'home', { data: first === 'game' ? { vs: 'friend' } : params.has('cview') ? { view: params.get('cview') } : undefined });
-  renderer.compile(scene, camera);
+  app.intro = !!splash && !params.has('nosplash');
+  await warmup();
+  if (bar) bar.style.transform = 'scaleX(1)';
+  if ($('#splashPct')) $('#splashPct').textContent = '100%';
   if (!splash) return;
   if (params.has('nosplash')) { splash.remove(); return; }
   setTimeout(() => {
     splash.classList.add('ready');
-    $('#splashMsg').textContent = 'Toca para entrar';
+    $('#splashMsg').textContent = 'Pulsa para entrar';
   }, Math.max(0, 600 - (performance.now() - t0)));
 }
 
@@ -419,6 +478,7 @@ if (splash) {
     if (!splash.classList.contains('ready')) return;
     startAudio();
     sfx('transform');
+    app.intro = false;
     splash.classList.add('out');
     setTimeout(() => splash.remove(), 450);
   };

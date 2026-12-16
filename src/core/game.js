@@ -34,6 +34,30 @@ export class Board {
     this.cinematic = false; // la cámara sigue las capturas
     this.group = new THREE.Group();
     scene.add(this.group);
+    // Luces de efectos: siempre las mismas (creadas al arrancar y apagadas). Añadir o quitar
+    // luces a mitad de partida obliga a recompilar todos los materiales y da tirones.
+    this.fxLights = assets.fxLights ?? [];
+    for (const l of this.fxLights) { l.intensity = 0; l.userData.tok = null; }
+  }
+
+  // Coge una luz del grupo fijo (la libre o la que lleva más tiempo en uso).
+  light(color, distance = 5, decay = 1.8) {
+    const pool = this.fxLights;
+    const tok = {};
+    if (!pool.length) return { l: null, set() {}, free() {} };
+    const l = pool.find((x) => !x.userData.tok) ?? pool.reduce((a, b) => (a.userData.t0 <= b.userData.t0 ? a : b));
+    l.color.set(color);
+    l.distance = distance;
+    l.decay = decay;
+    l.intensity = 0;
+    l.userData.tok = tok;
+    l.userData.t0 = performance.now();
+    const mine = () => l.userData.tok === tok;
+    return {
+      l,
+      set(i, pos) { if (!mine()) return; l.intensity = i; if (pos) l.position.copy(pos); },
+      free() { if (mine()) { l.intensity = 0; l.userData.tok = null; } },
+    };
   }
 
   get height() { return this.assets.heights; }
@@ -82,10 +106,9 @@ export class Board {
 
   // ---------- Efectos ----------
   flash(pos, color, power = 30, life = 0.45) {
-    const l = new THREE.PointLight(color, power, 5, 1.8);
-    l.position.copy(pos);
-    this.scene.add(l);
-    this.clock.tween(life, (t) => { l.intensity = power * (1 - t); }, ease.out).then(() => this.scene.remove(l));
+    const h = this.light(color, 5, 1.8);
+    h.set(power, pos);
+    this.clock.tween(life, (t) => h.set(power * (1 - t)), ease.out).then(() => h.free());
   }
 
   // La pieza rival se deshace en chispas de su propia magia.
@@ -119,13 +142,13 @@ export class Board {
     const a = p.position.clone();
     const b = squarePos(to);
     const h = this.height[p.userData.type] ?? 1.5;
-    const halo = new THREE.PointLight(color, 0, 3.5, 1.8);
-    halo.position.y = h * 0.6;
-    p.add(halo);
+    const halo = this.light(color, 3.5, 1.8);
+    const hp = new THREE.Vector3();
+    const glow = (i) => halo.set(i, hp.copy(p.position).setY(p.position.y + h * 0.6));
     if (!this.silent) sfx('transform');
     burst(this.scene, this.clock, { origin: a.clone().setY(0.1), color, count: 40, speed: 1.2, up: 1.6, life: 0.6, size: 0.1 });
     const lift = role.leap ? 0 : 0.18;
-    await this.clock.tween(0.22, (t) => { p.position.y = lift * t; halo.intensity = 8 * t; }, ease.out);
+    await this.clock.tween(0.22, (t) => { p.position.y = lift * t; glow(8 * t); }, ease.out);
     if (victimSq) {
       const v = squarePos(victimSq);
       const vh = this.height[this.pieces.get(victimSq)?.userData.type] ?? 1.2;
@@ -146,11 +169,12 @@ export class Board {
         last = t;
         burst(this.scene, this.clock, { origin: p.position.clone().setY(p.position.y + 0.15), color, count: 10, speed: 0.4, up: 0.6, life: 0.55, size: 0.09, gravity: 0 });
       }
+      glow(8);
       if (this.cinematic) this.focus.lerp(p.position, 0.15);
     }, ease.inOut);
-    await this.clock.tween(0.18, (t) => { p.position.y = lift * (1 - t); halo.intensity = 8 * (1 - t); }, ease.in);
+    await this.clock.tween(0.18, (t) => { p.position.y = lift * (1 - t); glow(8 * (1 - t)); }, ease.in);
     p.position.set(b.x, 0, b.z);
-    p.remove(halo);
+    halo.free();
     shockwave(this.scene, this.clock, { origin: b.clone().setY(0.03), color, radius: 0.9, life: 0.35 });
     if (!this.silent) { sfx('place'); buzz(10); }
   }
@@ -158,8 +182,7 @@ export class Board {
   // Rayo de luz de un punto a otro.
   async bolt(from, to, color) {
     const orb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }));
-    const glow = new THREE.PointLight(color, 20, 4, 1.6);
-    orb.add(glow);
+    const glow = this.light(color, 4, 1.6);
     this.scene.add(orb);
     if (!this.silent) sfx('whoosh');
     const d = from.distanceTo(to);
@@ -167,8 +190,10 @@ export class Board {
     await this.clock.tween(Math.min(0.5, 0.15 + d * 0.06), (t) => {
       orb.position.lerpVectors(from, to, t);
       orb.position.y += Math.sin(t * Math.PI) * 0.3;
+      glow.set(20, orb.position);
       if (t - last > 0.04) { last = t; burst(this.scene, this.clock, { origin: orb.position.clone(), color, count: 8, speed: 0.5, up: 0.2, life: 0.45, size: 0.1, gravity: 0 }); }
     }, ease.in);
+    glow.free();
     this.scene.remove(orb);
     orb.geometry.dispose();
     orb.material.dispose();
@@ -299,9 +324,7 @@ export class Board {
     const v = this.pieces.get(victimSq);
     const color = W.piece.userData.color === 'black' ? ICE : FIRE;
     if (v) {
-      const glow = new THREE.PointLight(color, 10, 3, 1.8);
-      glow.position.y = 0.6;
-      v.add(glow);
+      const glow = this.light(color, 3, 1.8);
       const base = v.position.clone();
       const up = 1.1;
       let last = 0;
@@ -309,6 +332,7 @@ export class Board {
       await this.clock.tween(Math.max(0.3, impact - grip - 0.16), (t, raw) => {
         v.position.set(base.x + Math.sin(raw * 60) * 0.02 * raw, base.y + up * t, base.z + Math.cos(raw * 47) * 0.02 * raw);
         v.rotation.z = Math.sin(raw * 9) * 0.06 * raw;
+        glow.set(10, v.position.clone().setY(v.position.y + 0.6));
         if (raw - last > 0.08) {
           last = raw;
           burst(this.scene, this.clock, { origin: v.position.clone().setY(v.position.y + 0.3), color, count: 12, speed: 0.6, up: 0.4, life: 0.5, size: 0.11 });
@@ -317,7 +341,7 @@ export class Board {
       if (!this.silent) sfx('whoosh');
       const top = v.position.clone();
       await this.clock.tween(0.16, (t) => { v.position.lerpVectors(top, base, t); }, ease.in);
-      v.remove(glow);
+      glow.free();
     } else {
       await this.clock.wait(Math.max(0.3, impact - grip));
     }
@@ -336,7 +360,7 @@ export class Board {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: spriteTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     halo.scale.setScalar(0.9);
     ball.add(halo);
-    ball.add(new THREE.PointLight(color, 14, 4, 1.8));
+    const bl = this.light(color, 4, 1.8);
     ball.position.copy(a);
     this.scene.add(ball);
     if (!this.silent) sfx('whoosh');
@@ -346,11 +370,13 @@ export class Board {
     await this.clock.tween(Math.min(0.75, 0.25 + d * 0.07), (t, raw) => {
       ball.position.lerpVectors(a, target, t);
       ball.position.y += Math.sin(raw * Math.PI) * Math.min(1.2, d * 0.15);
+      bl.set(14, ball.position);
       if (raw - last > 0.06) {
         last = raw;
         burst(this.scene, this.clock, { origin: ball.position.clone(), color, count: 10, speed: 0.4, up: 0.6, life: 0.4, size: 0.12 });
       }
     }, ease.in);
+    bl.free();
     this.scene.remove(ball);
     ball.geometry.dispose();
     this.explode(victimSq, dir);
