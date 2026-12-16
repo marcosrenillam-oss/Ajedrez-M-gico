@@ -3,7 +3,7 @@
 // El guion de cada uno está en docs/animaciones.md.
 import * as THREE from 'three';
 import { template, Actor } from '../core/actor.js';
-import { ease, burst, shockwave } from '../core/fx.js';
+import { ease, burst, shockwave, shatter, volumePoints, spriteTexture } from '../core/fx.js';
 import { beam, dome, column, stream, smoke } from '../core/spells.js';
 import { squarePos } from '../core/squares.js';
 import { sfx, buzz } from '../core/audio.js';
@@ -95,11 +95,76 @@ async function travel(B, A, goal, tr) {
     A.root.position.set(a.x + dir.x * s, a.y, a.z + dir.z * s);
     A.stride += (s - last) / step;
     last = s;
-    if (tr.trail && s - mark > 0.18) { mark = s; tr.trail(B, A); }
+    if (tr.trail && s - mark > (tr.trailEvery ?? 0.18)) { mark = s; tr.trail(B, A); }
     if (B.cinematic) B.focus.lerp(A.root.position, 0.12);
   }, ease.linear);
   A.root.position.set(goal.x, a.y, goal.z);
   gait.stop(0.2);
+}
+
+
+// ---------- Piezas de efecto compartidas (se compilan al cargar, nunca a mitad de partida) ----------
+const SHARD = new THREE.OctahedronGeometry(0.075, 0);
+const MAT = {
+  crystal: new THREE.MeshStandardMaterial({ color: '#2fd77a', emissive: '#0d7a3e', emissiveIntensity: 0.9, roughness: 0.12, metalness: 0.35, flatShading: true }),
+  ice: new THREE.MeshStandardMaterial({ color: '#d8f3ff', emissive: '#5fb6e8', emissiveIntensity: 0.55, roughness: 0.08, metalness: 0.2, flatShading: true }),
+  bird: new THREE.MeshBasicMaterial({ color: '#ffd36a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+  frost: new THREE.MeshBasicMaterial({ color: '#a9dcff', transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+};
+MAT.frost.map = spriteTexture();
+// Pajarito de luz: dos alas triangulares que aletean (el cuerpo mira a +Z).
+const WING = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.07, 0, 0, -0.06, 0.17, 0.01, -0.03], 3));
+WING.computeVertexNormals();
+const FROST = new THREE.CircleGeometry(0.34, 20).rotateX(-Math.PI / 2);
+function makeBird() {
+  const g = new THREE.Group();
+  const l = new THREE.Mesh(WING, MAT.bird), r = new THREE.Mesh(WING, MAT.bird);
+  r.scale.x = -1;
+  g.add(l, r);
+  g.userData.wings = [l, r];
+  return g;
+}
+// Todo lo anterior en un grupo para precompilarlo junto a los personajes.
+export function fxWarmGroup() {
+  const g = new THREE.Group();
+  const inst = (m) => { const im = new THREE.InstancedMesh(SHARD, m, 1); im.frustumCulled = false; return im; };
+  g.add(inst(MAT.crystal), inst(MAT.ice), makeBird(), new THREE.Mesh(FROST, MAT.frost));
+  return g;
+}
+
+// Partículas que fluyen de un punto a otro (los dos pueden moverse): la luz que absorbe el Dementor.
+function siphon(B, src, dst, { color = '#e8f4ff', count = 70, life = 1.3, travel = 0.45, size = 0.11 }) {
+  const pos = new Float32Array(count * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color, size, map: spriteTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  B.scene.add(pts);
+  const seed = Array.from({ length: count }, () => [Math.random() * TAU, 0.08 + Math.random() * 0.16, Math.random()]);
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  let t = 0;
+  B.clock.every((dt) => {
+    t += dt;
+    src(a); dst(b);
+    for (let i = 0; i < count; i++) {
+      const [ph, rad, off] = seed[i];
+      const k = (t - off * (life - travel)) / travel;
+      if (k < 0 || k > 1) { pos[i * 3 + 1] = -50; continue; }
+      const sw = Math.sin(k * Math.PI) * rad;
+      pos[i * 3] = a.x + (b.x - a.x) * k + Math.cos(ph + k * 9) * sw;
+      pos[i * 3 + 1] = a.y + (b.y - a.y) * k + Math.sin(k * Math.PI) * 0.25 + Math.sin(ph + k * 9) * sw * 0.6;
+      pos[i * 3 + 2] = a.z + (b.z - a.z) * k + Math.sin(ph + k * 7) * sw;
+    }
+    geo.attributes.position.needsUpdate = true;
+    if (t >= life + 0.05) { B.scene.remove(pts); geo.dispose(); mat.dispose(); return false; }
+  });
+}
+
+// Inclina un cuerpo hacia `dir` (como si lo empujaran) sin perder hacia dónde mira.
+function tiltToward(root, q0, dir, ang) {
+  const axis = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+  root.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(axis, ang).multiply(q0));
 }
 
 // ---------- Cuerpos: el personaje vivo o la figurita (si su personaje aún no ha cargado) ----------
@@ -177,6 +242,78 @@ const D = {
     await B.clock.tween(1.05, (t) => {
       body.root.rotation.y = r0 + 20 * t * t;
       body.root.scale.copy(s0).multiplyScalar(1 - t * 0.35);
+      body.fade(1 - t);
+    }, ease.in);
+  },
+  // Harry: una luz dorada lo envuelve y se desvanece.
+  async golden(B, body) {
+    const p = body.root.position.clone();
+    const s0 = body.root.scale.clone();
+    if (!B.silent) sfx('ascend');
+    await B.clock.tween(0.4, (t) => { body.tint('#ffc23d', 0.55 * t); body.glow('#ffab1f', 1.1 * t); }, ease.in);
+    B.flash(p.clone().setY(1), '#ffb84a', 40, 0.9);
+    stream(B.scene, B.clock, { life: 0.9, every: 0.025, emit: (k) => {
+      const a = k * 22, r = 0.55 * (1 - k * 0.6);
+      burst(B.scene, B.clock, { origin: p.clone().add(new THREE.Vector3(Math.cos(a) * r, body.height * (0.1 + k * 0.8), Math.sin(a) * r)), color: '#ffd77a', count: 4, speed: 0.25, up: 0.6, gravity: 0.4, life: 0.8, size: 0.1 });
+    } });
+    await B.clock.tween(0.95, (t) => {
+      body.root.scale.copy(s0).multiplyScalar(1 + 0.06 * t);
+      body.glow('#ffb52e', 1.1 + 0.5 * t);
+      body.fade(1 - t);
+    }, ease.in);
+  },
+  // Hermione: se encoge en un destello azul y desaparece.
+  async blueflash(B, body) {
+    const p = body.root.position.clone();
+    const s0 = body.root.scale.clone();
+    if (!B.silent) sfx('morph');
+    await B.clock.tween(0.25, (t) => body.glow('#5aa9ff', 2.5 * t));
+    await B.clock.tween(0.32, (t) => {
+      body.root.scale.copy(s0).multiplyScalar(Math.max(0.02, 1 - t));
+      body.glow('#9ccaff', 2.5 + 3 * t);
+    }, ease.in);
+    body.fade(0);
+    B.flash(p.clone().setY(0.6), '#5aa9ff', 70, 0.55);
+    burst(B.scene, B.clock, { origin: p.clone().setY(0.45), color: '#6cb6ff', count: 90, speed: 2.6, up: 1.2, life: 0.7, size: 0.1, gravity: -1 });
+    burst(B.scene, B.clock, { origin: p.clone().setY(0.45), color: '#ffffff', count: 30, speed: 1.4, up: 0.6, life: 0.4, size: 0.14 });
+    shockwave(B.scene, B.clock, { origin: p.clone().setY(0.03), color: '#5aa9ff', radius: 1.3, life: 0.45 });
+    if (!B.silent) sfx('zap');
+    await B.clock.wait(0.35);
+  },
+  // Lucius: se rompe en cristales verdes que caen al suelo.
+  async crystals(B, body, dir) {
+    const p = body.root.position.clone();
+    await B.clock.tween(0.35, (t) => { body.tint('#1d8c55', t); body.glow('#2fd77a', 1.6 * t); }, ease.in);
+    if (!B.silent) { sfx('crystal'); sfx('shatter'); }
+    shatter(B.scene, B.clock, { geometry: SHARD, material: MAT.crystal, points: volumePoints(p, body.height * 0.95, 0.28, 60), origin: p, push: dir.clone().multiplyScalar(0.05), force: 0.32, scale: 1.25, life: 2.1, spin: 5 });
+    burst(B.scene, B.clock, { origin: p.clone().setY(body.height * 0.5), color: '#7dffb0', count: 40, speed: 1.2, up: 0.4, life: 0.5, size: 0.08 });
+    B.flash(p.clone().setY(1), SOMBRA, 30, 0.4);
+    await B.clock.tween(0.08, (t) => body.fade(1 - t));
+    await B.clock.wait(0.9);
+  },
+  // Muerte que decide el Dementor: el rival, ya congelado, se rompe en hielo.
+  async ice(B, body, dir) {
+    const p = body.root.position.clone();
+    if (!B.silent) { sfx('crystal'); sfx('shatter'); }
+    shatter(B.scene, B.clock, { geometry: SHARD, material: MAT.ice, points: volumePoints(p, body.height * 0.95, 0.3, 64), origin: p, push: dir.clone().multiplyScalar(0.12), force: 0.55, scale: 1.3, life: 2.2, spin: 6 });
+    burst(B.scene, B.clock, { origin: p.clone().setY(body.height * 0.45), color: '#e6f6ff', count: 70, speed: 1.8, up: 0.8, life: 0.8, size: 0.09, gravity: -2 });
+    shockwave(B.scene, B.clock, { origin: p.clone().setY(0.03), color: '#bfe6ff', radius: 1.3, life: 0.5 });
+    B.shake = Math.max(B.shake, 0.08);
+    await B.clock.tween(0.06, (t) => body.fade(1 - t));
+    await B.clock.wait(0.9);
+  },
+  // Dementor: se deshilacha como tela rota y se disuelve en niebla.
+  async fray(B, body) {
+    const p = body.root.position.clone();
+    const s0 = body.root.scale.clone(), y0 = body.root.position.y;
+    if (!B.silent) sfx('ash');
+    stream(B.scene, B.clock, { life: 1.2, every: 0.05, emit: (k) => {
+      smoke(B.scene, B.clock, { origin: p.clone().setY(body.height * (0.15 + Math.random() * 0.75)), color: '#8a919e', count: 4, size: 0.5, up: 0.7, life: 1.5, spread: 0.45 });
+      burst(B.scene, B.clock, { origin: p.clone().setY(body.height * (0.1 + k * 0.8)), color: '#16181d', count: 6, speed: 0.6, up: 1.1, gravity: 0.6, life: 1.1, size: 0.09, additive: false, spread: 0.5, wind: new THREE.Vector3((Math.random() - 0.5) * 2, 0.4, (Math.random() - 0.5) * 2) });
+    } });
+    await B.clock.tween(1.25, (t) => {
+      body.root.scale.set(s0.x * (1 - 0.35 * t), s0.y * (1 + 0.25 * t), s0.z * (1 - 0.35 * t));
+      body.root.position.y = y0 + 0.4 * t;
       body.fade(1 - t);
     }, ease.in);
   },
@@ -316,12 +453,188 @@ const ATK = {
     await to(B, pose, 'k', 0, 0.3);
     L.stop(0);
   },
+  // Harry: Expelliarmus, rayo rojo que manda al rival por los aires.
+  async disarm(c) {
+    const { B, A } = c;
+    const pose = { k: 0, flick: 0 };
+    const L = A.layer(aiming('R', pose, { up: 1.4 }), { fade: 0 });
+    await to(B, pose, 'k', 1, 0.3, ease.out);
+    if (!B.silent) { sfx('disarm'); buzz(20); }
+    const from = wandTip(A, 'R');
+    const target = c.vpos.clone().setY(c.body.height * 0.55);
+    const glow = B.light('#ff4a3a', 6, 1.6);
+    glow.set(12, target.clone().lerp(from, 0.3));
+    pose.flick = 0.5;
+    const ray = beam(B.scene, B.clock, { from, to: target, color: '#ff3b30', width: 0.065, life: 0.45, grow: 0.1 });
+    await B.clock.wait(0.1);
+    burst(B.scene, B.clock, { origin: target, color: '#ff7a60', count: 60, speed: 2.4, up: 1, life: 0.55, size: 0.1 });
+    B.shake = Math.max(B.shake, 0.08);
+    if (!B.silent) sfx('impact');
+    // Sale despedido hacia atrás y aterriza tambaleándose.
+    const v = c.body.root, p0 = v.position.clone(), q0 = v.quaternion.clone();
+    await B.clock.tween(0.5, (t, raw) => {
+      v.position.copy(p0).addScaledVector(c.dir, 1.05 * t).setY(p0.y + Math.sin(raw * Math.PI) * 0.5);
+      tiltToward(v, q0, c.dir, 0.55 * Math.sin(raw * Math.PI));
+    }, ease.out);
+    v.quaternion.copy(q0);
+    burst(B.scene, B.clock, { origin: v.position.clone().setY(0.08), color: '#cdb89a', count: 24, speed: 1, up: 0.5, life: 0.5, size: 0.1, additive: false });
+    glow.free();
+    c.kill();
+    await ray;
+    pose.flick = 0;
+    await to(B, pose, 'k', 0, 0.3);
+    L.stop(0);
+  },
+  // Hermione: una bandada de pajaritos de luz dorada que vuela hasta el rival.
+  async birds(c) {
+    const { B, A } = c;
+    const pose = { k: 0, flick: 0 };
+    const L = A.layer(aiming('L', pose, { up: 1.3 }), { fade: 0 });
+    await to(B, pose, 'k', 1, 0.28, ease.out);
+    if (!B.silent) sfx('chirp');
+    const from = wandTip(A, 'L');
+    const target = c.vpos.clone().setY(c.body.height * 0.55);
+    const side = new THREE.Vector3(-c.dir.z, 0, c.dir.x);
+    const glow = B.light('#ffcf6a', 6, 1.6);
+    pose.flick = 0.4;
+    const N = 7;
+    const flights = [];
+    for (let i = 0; i < N; i++) {
+      const bird = makeBird();
+      bird.scale.setScalar(2.1);
+      bird.visible = false;
+      B.scene.add(bird);
+      const ctrl = from.clone().lerp(target, 0.5).addScaledVector(side, (i / (N - 1) - 0.5) * 1.8 + (Math.random() - 0.5) * 0.3).add(new THREE.Vector3(0, 0.4 + Math.random() * 0.5, 0));
+      const end = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.25));
+      const curve = new THREE.QuadraticBezierCurve3(from.clone(), ctrl, end);
+      const look = new THREE.Vector3();
+      flights.push(B.clock.wait(i * 0.07).then(() => {
+        bird.visible = true;
+        const ph = Math.random() * TAU;
+        return B.clock.tween(0.62, (t, raw) => {
+          curve.getPoint(t, bird.position);
+          curve.getPoint(Math.min(1, t + 0.05), look);
+          if (look.distanceToSquared(bird.position) > 1e-6) bird.lookAt(look);
+          const f = Math.sin(raw * 34 + ph) * 0.9;
+          bird.userData.wings[0].rotation.z = f;
+          bird.userData.wings[1].rotation.z = -f;
+          if (i === 3) glow.set(10, bird.position);
+          if (Math.random() < 0.6) burst(B.scene, B.clock, { origin: bird.position.clone(), color: '#ffd77a', count: 2, speed: 0.1, up: 0, gravity: 0, life: 0.4, size: 0.1 });
+        }, ease.inOut).then(() => {
+          B.scene.remove(bird);
+          burst(B.scene, B.clock, { origin: end, color: '#ffd77a', count: 16, speed: 1.4, up: 0.5, life: 0.45, size: 0.09 });
+          if (!B.silent && i % 2 === 0) sfx('zap');
+          B.shake = Math.max(B.shake, 0.03);
+        });
+      }));
+    }
+    await Promise.all(flights);
+    glow.free();
+    c.kill();
+    pose.flick = 0;
+    await to(B, pose, 'k', 0, 0.3);
+    L.stop(0);
+  },
+  // Lucius: saca la varita del bastón y lanza un rayo morado oscuro.
+  async darkray(c) {
+    const { B, A } = c;
+    const pose = { k: 0, flick: 0, draw: 0 };
+    const D0 = A.layer((A, t, w) => {
+      const R = A.rig.R, k = pose.draw;
+      A.turn(R.upper, -0.6 * k, 0, 0.35 * k, w);
+      A.turn(R.fore, -1.5 * k, 0, 0, w);
+    }, { fade: 0 });
+    if (!B.silent) sfx('draw');
+    await to(B, pose, 'draw', 1, 0.28, ease.out);
+    burst(B.scene, B.clock, { origin: wandTip(A, 'R'), color: '#b26bff', count: 18, speed: 0.6, up: 0.4, life: 0.4, size: 0.07 });
+    await B.clock.wait(0.08);
+    const L = A.layer(aiming('R', pose, { up: 1.3 }), { fade: 0 });
+    await Promise.all([to(B, pose, 'draw', 0, 0.22), to(B, pose, 'k', 1, 0.22, ease.out)]);
+    D0.stop(0);
+    if (!B.silent) { sfx('curse'); buzz(22); }
+    const from = wandTip(A, 'R');
+    const target = c.vpos.clone().setY(c.body.height * 0.55);
+    const glow = B.light('#8a2be2', 6, 1.6);
+    glow.set(12, target.clone().lerp(from, 0.3));
+    pose.flick = 0.4;
+    const ray = beam(B.scene, B.clock, { from, to: target, color: '#7a1fd6', width: 0.08, jag: 0.035, life: 0.5, grow: 0.1 });
+    beam(B.scene, B.clock, { from, to: target, color: '#e2b8ff', width: 0.022, life: 0.45, grow: 0.1 });
+    await B.clock.wait(0.1);
+    burst(B.scene, B.clock, { origin: target, color: '#b26bff', count: 50, speed: 2, up: 0.8, life: 0.55, size: 0.1 });
+    smoke(B.scene, B.clock, { origin: target, color: '#1a0f24', count: 8, size: 0.4, up: 0.6, life: 1 });
+    c.kill();
+    await ray;
+    glow.free();
+    pose.flick = 0;
+    await to(B, pose, 'k', 0, 0.3);
+    L.stop(0);
+  },
+  // Dementor: se lanza sobre el rival y le absorbe una luz plateada; el rival se congela y se rompe en hielo.
+  async drain(c) {
+    const { B, A } = c;
+    const pose = { k: 0 };
+    const L = A.layer((A, t, w) => {
+      const R = A.rig, k = pose.k;
+      A.turn(R.L.upper, -1.45 * k, 0, -0.25 * k, w);
+      A.turn(R.R.upper, -1.45 * k, 0, 0.25 * k, w);
+      A.turn(R.L.fore, -0.3 * k, 0, 0, w);
+      A.turn(R.R.fore, -0.3 * k, 0, 0, w);
+      A.turn(R.chest, 0.25 * k, 0, 0, w);
+      A.turn(R.head, 0.15 * k, 0, 0, w);
+    }, { fade: 0 });
+    // Se abalanza hasta quedar encima del rival.
+    const a = A.root.position.clone();
+    const gap = Math.max(0, a.distanceTo(new THREE.Vector3(c.vpos.x, a.y, c.vpos.z)) - 0.62);
+    const stop = a.clone().addScaledVector(c.dir, gap);
+    if (!B.silent) sfx('swoosh');
+    await B.clock.tween(0.5, (t) => {
+      A.root.position.lerpVectors(a, stop, t).setY(a.y + 0.12 * Math.sin(t * Math.PI));
+      pose.k = t;
+    }, ease.inOut);
+    if (!B.silent) sfx('freeze');
+    const v = c.body;
+    const glow = B.light('#cfe8ff', 6, 1.6);
+    glow.set(10, c.vpos.clone().setY(1));
+    siphon(B, (o) => o.copy(v.root.position).setY(v.root.position.y + v.height * 0.6), (o) => A.where(A.rig.head, o), { life: 1.3, count: 110, size: 0.15 });
+    stream(B.scene, B.clock, { life: 1.2, every: 0.08, emit: () => burst(B.scene, B.clock, { origin: c.vpos.clone().setY(0.05), color: '#d9f1ff', count: 6, speed: 0.6, up: 0.1, gravity: 0, life: 0.9, size: 0.08, spread: 0.6 }) });
+    // El hielo sube por el rival mientras se le va la luz.
+    const frost = new THREE.Mesh(FROST, MAT.frost.clone());
+    frost.position.copy(c.vpos).setY(0.012);
+    B.scene.add(frost);
+    await B.clock.tween(1.3, (t) => {
+      v.tint('#cfefff', t);
+      v.glow('#8fd0ff', 1.4 * t);
+      frost.scale.setScalar(0.3 + 1.3 * t);
+      pose.k = 1 + Math.sin(t * 30) * 0.03;
+    });
+    glow.free();
+    B.clock.tween(1.4, (t) => { frost.material.opacity = 0.75 * (1 - t); }).then(() => { B.scene.remove(frost); frost.material.dispose(); });
+    await c.kill(D.ice);
+    await to(B, pose, 'k', 0, 0.35);
+    L.stop(0);
+  },
 };
 
 // ---------- Rastros al andar ----------
 const TRAIL = {
   stars: (B, A) => burst(B.scene, B.clock, { origin: A.root.position.clone().setY(0.08), color: '#ffd98a', count: 5, speed: 0.25, up: 0.6, gravity: -0.2, life: 0.9, size: 0.09, spread: 0.2 }),
   smoke: (B, A) => smoke(B.scene, B.clock, { origin: A.root.position.clone().setY(0.1), count: 4, size: 0.42, up: 0.3, life: 1.1, speed: 0.25, spread: 0.3 }),
+  // Lucius: el bastón golpea el suelo.
+  cane: (B, A) => {
+    const p = A.where(A.rig.R.hand, new THREE.Vector3()).setY(0.04);
+    burst(B.scene, B.clock, { origin: p, color: '#bfb3a0', count: 6, speed: 0.4, up: 0.3, life: 0.45, size: 0.06, additive: false });
+    if (!B.silent) sfx('tap');
+  },
+  // Dementor: escarcha en las casillas por donde pasa.
+  frost: (B, A) => {
+    const m = new THREE.Mesh(FROST, MAT.frost.clone());
+    m.position.copy(A.root.position).setY(0.012);
+    m.rotation.y = Math.random() * TAU;
+    m.scale.setScalar(0.7 + Math.random() * 0.5);
+    B.scene.add(m);
+    burst(B.scene, B.clock, { origin: A.root.position.clone().setY(0.15), color: '#dff3ff', count: 4, speed: 0.3, up: 0.2, gravity: 0, life: 0.8, size: 0.08, spread: 0.4 });
+    B.clock.tween(2.2, (t) => { m.material.opacity = 0.75 * (1 - t); }, ease.in).then(() => { B.scene.remove(m); m.material.dispose(); });
+  },
 };
 
 // ---------- Reparto ----------
@@ -339,6 +652,19 @@ const twitchy = (A, t, w) => {
   const R = A.rig;
   A.turn(R.head, Math.sin(t * 6.1) * 0.06, Math.sin(t * 4.3) * 0.18, Math.sin(t * 9.7) * 0.1, w);
   A.turn(R.spine[1], 0.08, 0, 0, w);
+};
+
+const hover = (A, t, w) => {
+  const R = A.rig;
+  A.lift.y += (0.16 + Math.sin(t * 1.6) * 0.035) * w;
+  A.turn(R.L.upper, -0.25, 0, -0.15 + Math.sin(t * 1.3) * 0.05, w);
+  A.turn(R.R.upper, -0.25, 0, 0.15 - Math.sin(t * 1.3) * 0.05, w);
+  A.turn(R.head, 0.18, Math.sin(t * 0.5) * 0.15, 0, w);
+  A.turn(R.chest, 0.06, 0, Math.sin(t * 0.9) * 0.04, w);
+};
+const haughty = (A, t, w) => {
+  A.turn(A.rig.chest, -0.05, 0, 0, w);
+  A.turn(A.rig.head, -0.08, Math.sin(t * 0.6) * 0.1, 0, w);
 };
 
 export const CAST = {
@@ -362,10 +688,30 @@ export const CAST = {
     travel: { gait: walking({ legs: 0.44, arms: 0.36, lean: 0.14, bob: 1.4 }), speed: 0.66, step: 0.22 },
     attack: ATK.zigzag, death: D.smoke,
   },
+  Harry: {
+    file: 'harry', wand: 'R', idle: [breathe],
+    travel: { gait: walking({ legs: 0.42, arms: 0.26, hold: 'R', lean: 0.07 }), speed: 0.6, step: 0.25 },
+    attack: ATK.disarm, death: D.golden,
+  },
+  Hermione: {
+    file: 'hermione', wand: 'L', idle: [breathe],
+    travel: { gait: walking({ legs: 0.46, arms: 0.18, hold: 'L', lean: 0.06, bob: 1.2 }), speed: 0.74, step: 0.23 },
+    attack: ATK.birds, death: D.blueflash,
+  },
+  'Lucius Malfoy': {
+    file: 'lucius', wand: 'R', idle: [breathe, haughty],
+    travel: { gait: walking({ legs: 0.26, arms: 0.1, hold: 'R', lean: -0.06 }), speed: 0.38, step: 0.27, trail: TRAIL.cane, trailEvery: 0.34 },
+    attack: ATK.darkray, death: D.crystals,
+  },
+  Dementor: {
+    file: 'dementor', wand: null, idle: [hover],
+    travel: { gait: (A, t, w) => { A.turn(A.rig.chest, 0.2, 0, Math.sin(t * 2) * 0.05, w); A.lift.y += 0.06 * w; }, speed: 0.6, step: 1, trail: TRAIL.frost, trailEvery: 0.3, sound: 'swoosh' },
+    attack: ATK.drain, death: D.fray,
+  },
 };
 
 // Orden de carga en segundo plano (primero los ya guionizados).
-const ORDER = ['Dumbledore', 'Voldemort', 'McGonagall', 'Bellatrix'];
+const ORDER = ['Dumbledore', 'Voldemort', 'McGonagall', 'Bellatrix', 'Harry', 'Lucius Malfoy', 'Hermione', 'Dementor'];
 
 // ---------- El reparto en el tablero ----------
 export function createCast(assets) {
@@ -376,6 +722,8 @@ export function createCast(assets) {
 
   // Carga los personajes uno a uno sin molestar (warm sube texturas y compila en la GPU).
   async function preload(warm) {
+    const fx = fxWarmGroup();
+    await warm?.({ root: fx, model: fx, update() {}, dispose() {} });
     const types = {};
     for (const color of ['white', 'black']) for (const type of ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn']) {
       for (let v = 0; v < assets.variants(type, color); v++) types[assets.name(type, color, v)] = type;
@@ -468,6 +816,7 @@ export function createCast(assets) {
 
   async function die(B, body, dir, tint, how) {
     const death = how ?? body.def?.death ?? D.spark;
+    B.deathCam(body.root.position);
     await death(B, body, dir, tint);
     B.group.remove(body.root);
     body.dispose();
@@ -488,6 +837,8 @@ export function createCast(assets) {
       const color = p.userData.color;
       const tint = color === 'black' ? SOMBRA : LUZ;
       if (B.cinematic) { B.focus.copy(p.position); B.zoom = 0.62; }
+      // Con captura, la cámara ya va girando al plano de duelo mientras el personaje despierta.
+      if (victimSq) B.duelCam(p.position, squarePos(victimSq));
       const A = await wake(B, p, def);
       try {
         if (victimSq) {
@@ -495,13 +846,13 @@ export function createCast(assets) {
           B.pieces.delete(victimSq);
           const vpos = squarePos(victimSq);
           const dir = vpos.clone().sub(A.root.position).setY(0).normalize();
-          if (B.cinematic) { B.focus.copy(A.root.position).lerp(vpos, 0.5); B.zoom = 0.46; }
           const [, body] = await Promise.all([turnTo(B, A, yawTo(A.root.position, vpos), 0.3), victimBody(B, V, A.root.position)]);
           let killed = null;
           const kill = (how) => (killed ??= die(B, body, dir, tint === LUZ ? SOMBRA : LUZ, how));
           await def.attack({ B, A, def, tint, body, vpos, dir, kill });
           await (killed ?? kill());
         }
+        B.endCam();
         if (B.cinematic) B.zoom = 0.58;
         await travel(B, A, squarePos(sq), def.travel);
         await turnTo(B, A, restYaw(color), 0.3);

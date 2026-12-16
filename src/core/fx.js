@@ -85,13 +85,14 @@ export function burst(scene, clock, { origin, color = '#fff', count = 80, speed 
 }
 
 // Fragmentos con física sencilla: rebotan en el tablero y se encogen.
-export function shatter(scene, clock, { geometry, material, points, origin, push, scale = 1, life = 2.4, spin = 8 }) {
+export function shatter(scene, clock, { geometry, material, points, origin, push, scale = 1, life = 2.4, spin = 8, force = 1 }) {
   const n = points.length;
   const mesh = new THREE.InstancedMesh(geometry, material, n);
   mesh.castShadow = true;
+  mesh.frustumCulled = false;
   const st = points.map((p) => {
-    const out = new THREE.Vector3(p.x - origin.x, 0, p.z - origin.z).normalize().multiplyScalar(1.5 + Math.random() * 2);
-    const v = push.clone().multiplyScalar(2 + Math.random() * 3).add(out).add(new THREE.Vector3(0, 1.5 + Math.random() * 3.5, 0));
+    const out = new THREE.Vector3(p.x - origin.x, 0, p.z - origin.z).normalize().multiplyScalar((1.5 + Math.random() * 2) * force);
+    const v = push.clone().multiplyScalar(2 + Math.random() * 3).add(out).add(new THREE.Vector3(0, (1.5 + Math.random() * 3.5) * force, 0));
     return {
       p: p.clone(), v,
       r: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6),

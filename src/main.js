@@ -39,6 +39,9 @@ const clock = new Clockwork();
 Object.assign(app, { renderer, camera, controls, scene, clock, pack, current: null, mode: null, yaw: 0, hooks: new Set(), view: null });
 
 let baseDist = 20;
+let basePolar = 0.74; // inclinación normal de la vista actual
+let orbitWas = false, pitchBack = false;
+const cam = new THREE.Spherical();
 const shift = new THREE.Vector2();
 const shiftGoal = new THREE.Vector2();
 
@@ -115,6 +118,7 @@ function fitCamera(soft = false) {
   applyShift();
   const mx = (box.x1 - box.x0) * 0.47, my = (box.y1 - box.y0) * 0.47;
   const polar = view.top ? 0.0001 : portrait ? view.polar[0] : view.polar[1];
+  basePolar = polar;
   const dir = new THREE.Vector3().setFromSphericalCoords(1, polar, app.yaw);
   const v = new THREE.Vector3();
   let lo = 2, hi = 200;
@@ -215,6 +219,7 @@ app.show = async (mode, { data } = {}) => {
   app.current = { scene, clock, board };
   app.yaw = 0;
   yawTurning = false;
+  orbitWas = pitchBack = false;
   controls.enabled = mode === 'collection';
   MODES[mode].enter(board, data);
   app.relayout(false);
@@ -294,8 +299,11 @@ let frame = 0;
 renderer.setAnimationLoop((now) => {
   timer.update(now);
   const dt = Math.min(timer.getDelta(), 1 / 20);
+  if (!ffBusy) tick(dt);
+});
+function tick(dt) {
   elapsed += dt;
-  if (!app.current || ffBusy) return;
+  if (!app.current) return;
   const { board } = app.current;
   frame++;
   renderer.shadowMap.needsUpdate = clock.tweens.length > 0 || !!down || frame % 15 === 0;
@@ -333,13 +341,38 @@ renderer.setAnimationLoop((now) => {
   controls.target.add(tmp);
   camera.position.add(tmp);
   const off = camera.position.clone().sub(controls.target);
-  if (yawTurning) {
-    let d = app.yaw - Math.atan2(off.x, off.z);
-    d = Math.atan2(Math.sin(d), Math.cos(d));
-    if (Math.abs(d) < 0.003) yawTurning = false;
-    off.applyAxisAngle(THREE.Object3D.DEFAULT_UP, d * Math.min(1, dt * 5));
+  cam.setFromVector3(off);
+  (board.camDir ??= new THREE.Vector3()).set(off.x, 0, off.z).normalize();
+  // Plano de duelo: la cámara gira a un lateral del ataque (board.orbit) y baja (board.pitch);
+  // al soltarlo vuelve sola a la vista del jugador.
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  if (board.orbit != null) {
+    orbitWas = true;
+    cam.theta += wrap(board.orbit - cam.theta) * Math.min(1, dt * 2.2);
+  } else {
+    if (orbitWas) { orbitWas = false; yawTurning = true; }
+    if (yawTurning) {
+      const d = wrap(app.yaw - cam.theta);
+      if (Math.abs(d) < 0.003) yawTurning = false;
+      cam.theta += d * Math.min(1, dt * 3.2);
+    }
   }
-  off.setLength(THREE.MathUtils.lerp(off.length(), baseDist * board.zoom, k));
+  if (board.pitch != null) {
+    pitchBack = true;
+    cam.phi += (board.pitch - cam.phi) * Math.min(1, dt * 2.6);
+  } else if (pitchBack) {
+    cam.phi += (basePolar - cam.phi) * Math.min(1, dt * 3.2);
+    if (Math.abs(basePolar - cam.phi) < 0.002) pitchBack = false;
+  }
+  // Con encuadre fijo (plano de duelo) la distancia sale de lo que debe caber, no del tablero entero.
+  let want = baseDist * board.zoom;
+  if (board.span) {
+    const t = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 2;
+    want = 1.12 * Math.max(board.span.h / t, board.span.w / (t * camera.aspect));
+  }
+  cam.radius = THREE.MathUtils.lerp(cam.radius, want, k);
+  cam.makeSafe();
+  off.setFromSpherical(cam);
   camera.position.copy(controls.target).add(off);
   controls.update(dt);
 
@@ -353,7 +386,7 @@ renderer.setAnimationLoop((now) => {
   for (const h of app.hooks) h(dt, elapsed);
   renderer.render(scene, camera);
   camera.position.sub(jitter);
-});
+}
 
 // ---------- Botones comunes ----------
 const fsBtn = $('#fs');
@@ -387,12 +420,8 @@ window.__ff = async (sec) => {
 // Para pruebas: detiene el bucle y avanza la escena paso a paso (fotogramas exactos).
 window.__step = (dt) => {
   ffBusy = true;
-  clock.update(dt * (app.current.board.timeScale ?? 1));
-  app.world?.update(dt, (elapsed += dt));
-  for (const h of app.hooks) h(dt, elapsed);
-  camera.updateMatrixWorld();
   renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
+  tick(dt);
 };
 window.__resume = () => { ffBusy = false; };
 window.__app = app;

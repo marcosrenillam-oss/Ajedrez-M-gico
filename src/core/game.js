@@ -32,6 +32,9 @@ export class Board {
     this.shake = 0;
     this.silent = false; // sin sonido ni vibración (vistas de la colección)
     this.cinematic = false; // la cámara sigue las capturas
+    this.orbit = null; // giro de cámara del plano de duelo (null = vista del jugador)
+    this.pitch = null; // inclinación del plano de duelo
+    this.span = null; // encuadre del plano de duelo { w, h } en unidades del tablero
     this.group = new THREE.Group();
     scene.add(this.group);
     // Luces de efectos: siempre las mismas (creadas al arrancar y apagadas). Añadir o quitar
@@ -251,18 +254,46 @@ export class Board {
     this.pieces.set(to, p);
   }
 
+  // Plano de duelo: cámara de lado, algo baja y por detrás del atacante, encuadrando a los dos;
+  // así se ven el hechizo y la muerte completos. Se elige el lado más cercano al actual.
+  duelCam(a, v) {
+    if (!this.cinematic) return;
+    const d = new THREE.Vector3(v.x - a.x, 0, v.z - a.z);
+    const dist = d.length();
+    if (dist < 0.01) return;
+    d.divideScalar(dist);
+    const side = new THREE.Vector3(-d.z, 0, d.x);
+    const cur = this.camDir ?? new THREE.Vector3(0, 0, 1);
+    if (side.dot(cur) < 0) side.negate();
+    const o = side.addScaledVector(d, -0.3);
+    this.orbit = Math.atan2(o.x, o.z);
+    this.pitch = 1.16;
+    this.focus.set(a.x, 0, a.z).lerp(new THREE.Vector3(v.x, 0, v.z), 0.5).setY(0.8);
+    this.span = { w: dist + 2.8, h: 3.1 }; // lo que debe caber en pantalla (unidades del tablero)
+  }
+  // La muerte, en primer plano.
+  deathCam(v) {
+    if (!this.cinematic || this.orbit == null) return;
+    this.focus.lerp(new THREE.Vector3(v.x, 1.1, v.z), 0.3);
+    if (this.span) this.span = { w: Math.max(3, this.span.w * 0.92), h: 3.5 };
+  }
+  endCam() { this.orbit = null; this.pitch = null; this.span = null; }
+
   // Transformarse → desplazarse → atacar (si hay víctima) → volver a ser pieza.
   async act(p, to, victimSq) {
     const role = this.role(p);
     const goal = squarePos(victimSq ?? to);
+    const cast = this.assets.cast?.ready(p);
     if (this.cinematic) { this.focus.copy(p.position).lerp(goal, 0.5); this.zoom = victimSq ? 0.6 : 0.76; }
+    if (victimSq && !cast) this.duelCam(p.position, goal);
     try {
-      if (this.assets.cast?.ready(p)) await this.assets.cast.act(this, p, to, victimSq);
+      if (cast) await this.assets.cast.act(this, p, to, victimSq);
       else if (role.magic) await this.magicAct(p, to, victimSq, role);
       else if (role.warrior) await this.warriorAct(p, to, victimSq, role);
       else if (role.rider) await this.riderAct(p, to, victimSq);
       else await this.growAct(p, to, victimSq, role.grow ?? 1.3);
     } finally {
+      this.endCam();
       if (this.cinematic) { this.focus.set(0, 0, 0); this.zoom = 1; }
     }
   }

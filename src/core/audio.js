@@ -192,6 +192,10 @@ const SFX = {
   ascend: () => { [0, 7, 12, 16, 19].forEach((st, i) => tone({ f: 659 * 2 ** (st / 12), t: i * 0.12, d: 1.4 - i * 0.12, v: 0.06, type: 'sine', wet: 0.7 })); },
   ash: () => noise({ f: 600, f2: 200, q: 0.5, a: 0.3, d: 1.1, v: 0.18, wet: 0.4 }),
   swirl: () => { for (let i = 0; i < 4; i++) noise({ t: i * 0.14, f: 500 + i * 300, f2: 1500 + i * 400, q: 1.2, a: 0.06, d: 0.12, v: 0.14, wet: 0.3 }); },
+  disarm: () => { tone({ f: 440, f2: 1320, d: 0.16, v: 0.1, type: 'square', wet: 0.3 }); noise({ f: 2600, f2: 900, q: 1.2, a: 0.01, d: 0.3, v: 0.22, wet: 0.3 }); },
+  chirp: () => { for (let i = 0; i < 6; i++) { const f = 2300 + Math.random() * 900; tone({ t: i * 0.07, f, f2: f * 1.25, d: 0.06, v: 0.05, type: 'sine', wet: 0.4 }); } },
+  freeze: () => { noise({ f: 4000, f2: 1200, q: 0.8, a: 0.4, d: 1, v: 0.14, wet: 0.6 }); tone({ f: 196, f2: 165, d: 1.3, v: 0.07, type: 'sine', wet: 0.7 }); },
+  crystal: () => { [0, 5, 9, 14].forEach((st, i) => tone({ f: 1568 * 2 ** (st / 12), t: i * 0.04, d: 0.5, v: 0.05, type: 'triangle', wet: 0.5 })); noise({ f: 5000, q: 2, d: 0.08, v: 0.2, wet: 0.2 }); },
 };
 
 export function sfx(name, ...args) {
