@@ -35,28 +35,47 @@ quitó en McGonagall y Bellatrix es convertirse en gata o en humo para desplazar
 
 ## Tanda 2 · Alfiles
 
-### Harry (alfil, Luz) · pendiente
-- Moverse: corre en diagonal con decisión, la túnica ondeando.
+### Harry (alfil, Luz) · cerrado
+- Moverse: anda (no corre) con decisión, la túnica ondeando.
 - Atacar: rayo rojo de desarme con la varita; el rival sale despedido.
 - Morir: una luz dorada lo envuelve y se desvanece.
 
-### Hermione (alfil, Luz) · pendiente
+### Hermione (alfil, Luz) · cerrado
 - Moverse: paso rápido y seguro, varita en mano.
 - Atacar: con la varita lanza una bandada de pajaritos de luz dorada que golpean al rival.
 - Morir: se encoge en un destello azul y desaparece.
 
-### Lucius Malfoy (alfil, Sombra) · pendiente
+### Lucius Malfoy (alfil, Sombra) · cerrado
 - Moverse: paso altivo y lento, apoyando el bastón en cada paso.
 - Atacar: saca la varita del bastón y lanza un rayo morado oscuro.
 - Morir: se rompe en cristales verdes que caen al suelo.
 
-### Dementor (alfil, Sombra) · pendiente
+### Dementor (alfil, Sombra) · cerrado
 - Moverse: planea flotando, con la capa deshilachada ondeando y escarcha en las casillas por donde pasa.
 - Atacar (no tiene varita): se lanza sobre el rival y le absorbe una luz plateada; el rival se congela y se rompe en hielo.
 - Morir: se deshilacha como tela rota y se disuelve en niebla.
 
 ## Tanda 3 · Caballos
-_(después)_
+
+### Buckbeak (caballo, Luz) · pendiente
+- Moverse: da unos pasos de hipogrifo, toma impulso, despliega las alas y salta volando la «L»; aterriza con un aleteo.
+- Atacar: se encabrita sobre las patas traseras y lanza un picotazo y un zarpazo al rival.
+- Morir: se encabrita por última vez y se deshace en plumas grises que caen.
+
+### Fawkes (caballo, Luz) · pendiente
+- Moverse: alza el vuelo y traza la «L» en un arco, dejando una estela de chispas de fuego.
+- Atacar: cae en picado envuelto en llamas sobre el rival.
+- Morir: estalla en llamas y queda un montoncito de ceniza que se apaga.
+
+### Basilisco (caballo, Sombra) · pendiente
+- Moverse: repta haciendo eses y se yergue al llegar a la casilla.
+- Atacar: abre los ojos amarillos y su mirada petrifica al rival, que se vuelve de piedra y se rompe.
+- Morir: se retuerce, se enrosca y se hunde en el suelo.
+
+### Nagini (caballo, Sombra) · pendiente
+- Moverse: repta rápida y da un salto final hasta la casilla.
+- Atacar: se enrosca, sisea y lanza un mordisco veloz.
+- Morir: se deshace en humo negro con un último siseo.
 
 ## Tanda 4 · Torres y peones
 _(después)_
