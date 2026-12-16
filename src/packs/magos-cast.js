@@ -76,8 +76,10 @@ async function travel(B, A, goal, tr) {
   if (d < 0.03) return;
   await turnTo(B, A, yawTo(a, goal), 0.24);
   const h = A.height;
-  const v = (tr.speed ?? 0.55) * h;
-  const step = (tr.step ?? 0.26) * h;
+  // Ritmo propio de cada personaje, pero ningún trayecto pasa de ~1,8 s: el juego no se hace lento.
+  const v0 = (tr.speed ?? 0.55) * h;
+  const v = Math.max(v0, d / 1.8);
+  const step = (tr.step ?? 0.26) * h * Math.sqrt(v / v0);
   const gait = A.layer(tr.gait, { fade: 0.15 });
   const ta = Math.min(0.25, d / v / 2), T = d / v + ta, acc = v / ta;
   const dir = new THREE.Vector3(goal.x - a.x, 0, goal.z - a.z).normalize();
@@ -152,11 +154,13 @@ const D = {
   // Voldemort: ceniza negra que se lleva el viento.
   async ash(B, body, dir) {
     const p = body.root.position.clone();
-    const wind = dir.clone().setY(0).normalize().multiplyScalar(2.2).add(new THREE.Vector3(0, 0.5, 0));
+    // Viento de lado (perpendicular al golpe) y hacia arriba: se ve volar desde cualquier cámara.
+    const d = dir.clone().setY(0).normalize();
+    const wind = new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(2.4).addScaledVector(d, 0.8).add(new THREE.Vector3(0, 0.9, 0));
     if (!B.silent) sfx('ash');
     await B.clock.tween(0.35, (t) => body.tint('#141414', t));
     stream(B.scene, B.clock, { life: 1.15, every: 0.03, emit: (k) => burst(B.scene, B.clock, {
-      origin: p.clone().setY(body.height * (1 - k * 0.9) * Math.random()), color: Math.random() < 0.5 ? '#1b1b1d' : '#4a4642', count: 12, speed: 0.3, up: 0.3, gravity: 0.2, life: 1.5, size: 0.13, additive: false, wind, spread: 0.5,
+      origin: p.clone().setY(body.height * (1 - k * 0.9) * Math.random()), color: Math.random() < 0.5 ? '#1b1b1d' : '#4a4642', count: 9, speed: 0.3, up: 0.3, gravity: 0.2, life: 1.4, size: 0.15, additive: false, wind, spread: 0.5,
     }) });
     const x0 = body.root.position.clone();
     await B.clock.tween(1.15, (t) => {
@@ -213,7 +217,7 @@ const ATK = {
     const reach = Math.hypot(c.vpos.x - origin.x, c.vpos.z - origin.z);
     let hit = false;
     await dome(B.scene, B.clock, {
-      origin, color: '#ffd77a', from: 0.3, to: reach + 1.1, life: 0.75,
+      origin, color: '#ffd77a', from: 0.3, to: reach + 0.35, life: 0.7,
       onRadius: (r) => {
         if (hit || r < reach - 0.4) return;
         hit = true;

@@ -23,7 +23,11 @@ export class Clockwork {
       tw.fn(tw.e(k), k);
       if (k >= 1) { this.tweens.splice(this.tweens.indexOf(tw), 1); tw.res(); }
     }
-    this.updaters = this.updaters.filter((fn) => fn(dt) !== false);
+    // Los efectos que nacen dentro de otro (p. ej. un stream) entran en la lista nueva, no se pierden.
+    const run = this.updaters;
+    this.updaters = [];
+    const keep = run.filter((fn) => fn(dt) !== false);
+    this.updaters = keep.concat(this.updaters);
   }
   stop() { this.alive = false; this.tweens = []; this.updaters = []; }
   reset() { this.tweens = []; this.updaters = []; }
