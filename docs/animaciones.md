@@ -8,7 +8,10 @@ Estado: **pendiente** (propuesta sin revisar) · **cerrado** (aprobado).
 ## Tanda 1 · Reyes y reinas
 
 Nota del autor: los ataques de los magos son hechizos lanzados con la varita (o el bastón),
-como en las películas. Los movimientos, sin transformaciones: cada uno anda como él.
+como en las películas. Al jugar, la figura SÍ se transforma en el personaje (de figurita a
+personaje vivo); «anda como él» significa que camina como el personaje en las películas, con
+animación real de cuerpo (andar, gestos, varita), no como una figura deslizándose. Lo que se
+quitó en McGonagall y Bellatrix es convertirse en gata o en humo para desplazarse.
 
 ### Dumbledore (rey, Luz) · cerrado
 - Moverse: paso tranquilo apoyado en el bastón, dejando un rastro de estrellas doradas.
@@ -61,5 +64,7 @@ _(después)_
 ## Para todos
 _(al final: coronación, enroque, jaque, mate)_
 
-## Sistema
-_(al final: A estatua que despierta · B animaciones reales de cuerpo · C solo efectos)_
+## Sistema · cerrado: B
+Animaciones reales de cuerpo sobre el esqueleto de cada personaje. En el tablero la pieza es
+la figurita; al moverse se transforma en el personaje, camina/actúa como en las películas y
+al acabar vuelve a ser figurita en su casilla.
