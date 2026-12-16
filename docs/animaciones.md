@@ -64,7 +64,7 @@ quitó en McGonagall y Bellatrix es convertirse en gata o en humo para desplazar
 
 ### Fawkes (caballo, Luz) · cerrado
 - Moverse: alza el vuelo y traza la «L» en un arco, dejando una estela de chispas de fuego.
-- Atacar: cae en picado envuelto en llamas sobre el rival.
+- Atacar: cae en picado envuelto en llamas sobre el rival, que arde y cae en ceniza.
 - Morir: estalla en llamas y queda un montoncito de ceniza que se apaga.
 
 ### Basilisco (caballo, Sombra) · cerrado
@@ -81,36 +81,49 @@ quitó en McGonagall y Bellatrix es convertirse en gata o en humo para desplazar
 Si el ataque ya provoca una forma de morir concreta, el rival NO hace su propia muerte: manda
 la del atacante. Si el ataque solo golpea, el rival hace su muerte de siempre.
 - Deciden la muerte: Basilisco (el rival se vuelve piedra y se rompe), Dementor (el rival se
-  congela y se rompe en hielo), Fawkes (el rival arde y queda en ceniza) · por confirmar Fawkes.
+  congela y se rompe en hielo), Fawkes (con el picado el rival arde y cae en ceniza).
 - Solo golpean (el rival muere a su manera): Dumbledore, McGonagall, Voldemort, Bellatrix, Harry,
   Hermione, Lucius, Buckbeak, Nagini.
 
 ## Tanda 4 · Torres y peones
 
-### Torre del castillo (torre, Luz) · pendiente
+### Torre del castillo (torre, Luz) · cerrado
 - Despertar: la torre crece y se alza (no tiene cuerpo que animar).
 - Moverse: se desliza recta con los estandartes ondeando.
 - Atacar: desde la almena cae un rayo de luz azul sobre el rival.
 - Morir: se derrumba en piedras.
 
-### Torre de Azkaban (torre, Sombra) · pendiente
+### Torre de Azkaban (torre, Sombra) · cerrado
 - Despertar: la torre crece y se alza envuelta en niebla.
 - Moverse: se desliza recta envuelta en niebla.
 - Atacar: desde la cima cae un rayo verde sobre el rival.
 - Morir: se derrumba y se disuelve en niebla.
 
-### Dobby (peón, Luz) · pendiente
+### Dobby (peón, Luz) · cerrado
 - Moverse: anda a pasitos rápidos, con las orejas moviéndose.
 - Atacar: chasquea los dedos y el rival sale despedido por los aires.
 - Morir: desaparece con un pequeño «plop» y deja caer un calcetín.
 
-### Mortífagos (peones, Sombra) · pendiente
+### Mortífagos (peones, Sombra) · cerrado
 - Moverse: andan encapuchados, en silencio y con paso firme.
 - Atacar: rayo verde corto con la varita.
 - Morir: caen de rodillas, la máscara se rompe y se deshacen en humo negro.
 
-## Para todos
-_(al final: coronación, enroque, jaque, mate)_
+## Para todos · pendiente
+- Transformación: al tocar la pieza, la figurita brilla con el color de su bando (azul Luz,
+  verde Sombra) y en un destello se convierte en el personaje; al terminar, otro destello y
+  vuelve a ser figurita en su casilla.
+- Orden de una captura: transformarse → atacar desde su casilla → el rival muere (a su manera
+  o con la muerte del ataque) → el atacante camina hasta la casilla → vuelve a ser figurita.
+- Coronación: el peón llega al final, sube en una columna de luz (Luz) o de humo negro
+  (Sombra) y aparece la pieza elegida.
+- Enroque: el rey camina dos casillas y la torre se desliza a su lado, a la vez.
+- Jaque: el rey amenazado brilla en rojo un momento y la cámara se acerca un poco.
+- Jaque mate: el rey derrotado hace su muerte a cámara lenta y la cámara da una vuelta lenta
+  alrededor del tablero antes de mostrar el resultado.
+- Cámara: en cada jugada se acerca un poco a la pieza que actúa y vuelve a la vista del tablero.
+- Duración: entre 1,5 y 3 s por jugada; tocar la pantalla adelanta la animación.
+- Partida contra la máquina: las mismas animaciones.
 
 ## Sistema · cerrado: B
 Animaciones reales de cuerpo sobre el esqueleto de cada personaje. En el tablero la pieza es
