@@ -196,6 +196,8 @@ const SFX = {
   chirp: () => { for (let i = 0; i < 6; i++) { const f = 2300 + Math.random() * 900; tone({ t: i * 0.07, f, f2: f * 1.25, d: 0.06, v: 0.05, type: 'sine', wet: 0.4 }); } },
   freeze: () => { noise({ f: 4000, f2: 1200, q: 0.8, a: 0.4, d: 1, v: 0.14, wet: 0.6 }); tone({ f: 196, f2: 165, d: 1.3, v: 0.07, type: 'sine', wet: 0.7 }); },
   crystal: () => { [0, 5, 9, 14].forEach((st, i) => tone({ f: 1568 * 2 ** (st / 12), t: i * 0.04, d: 0.5, v: 0.05, type: 'triangle', wet: 0.5 })); noise({ f: 5000, q: 2, d: 0.08, v: 0.2, wet: 0.2 }); },
+  snap: () => { noise({ f: 4200, q: 2.5, d: 0.03, v: 0.45, wet: 0.15 }); tone({ f: 1800, f2: 900, d: 0.05, v: 0.08, type: 'triangle', wet: 0.2 }); },
+  plop: () => { tone({ f: 260, f2: 720, d: 0.12, v: 0.2, type: 'sine', wet: 0.25 }); noise({ type: 'lowpass', f: 900, d: 0.06, v: 0.2, wet: 0.1 }); },
   hiss: () => noise({ f: 5200, f2: 3800, q: 1.5, a: 0.05, d: 0.7, v: 0.16, wet: 0.2 }),
   screech: () => { tone({ f: 900, f2: 1500, d: 0.18, v: 0.08, type: 'sawtooth', wet: 0.3 }); tone({ f: 1400, f2: 700, t: 0.16, d: 0.3, v: 0.07, type: 'sawtooth', wet: 0.4 }); },
   flame: () => noise({ type: 'lowpass', f: 300, f2: 1800, q: 0.7, a: 0.1, d: 0.7, v: 0.35, wet: 0.3 }),

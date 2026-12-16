@@ -113,8 +113,17 @@ const MAT = {
 };
 MAT.frost.map = spriteTexture();
 MAT.stone = new THREE.MeshStandardMaterial({ color: '#8c8984', roughness: 0.95, metalness: 0, flatShading: true });
+MAT.rock = new THREE.MeshStandardMaterial({ color: '#5f574d', roughness: 0.95, metalness: 0, flatShading: true }); // mismo shader que stone
 MAT.ash = new THREE.MeshStandardMaterial({ color: '#2b2724', roughness: 1, metalness: 0, transparent: true });
 const CHUNK = new THREE.DodecahedronGeometry(0.085, 0);
+MAT.mask = new THREE.MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.5, metalness: 0.2, flatShading: true });
+MAT.sock = new THREE.MeshStandardMaterial({ color: '#e9e4d8', roughness: 0.9, metalness: 0 });
+// Calcetín de Dobby: caña y pie.
+const SOCK = (() => {
+  const leg = new THREE.CylinderGeometry(0.055, 0.05, 0.22, 10).translate(0, 0.11, 0);
+  const foot = new THREE.CapsuleGeometry(0.05, 0.1, 4, 8).rotateX(Math.PI / 2).translate(0, 0.02, 0.07);
+  return [leg, foot];
+})();
 const PILE = new THREE.ConeGeometry(0.32, 0.16, 14);
 // Pajarito de luz: dos alas triangulares que aletean (el cuerpo mira a +Z).
 const WING = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.07, 0, 0, -0.06, 0.17, 0.01, -0.03], 3));
@@ -134,7 +143,7 @@ export function fxWarmGroup() {
   const inst = (m) => { const im = new THREE.InstancedMesh(SHARD, m, 1); im.frustumCulled = false; return im; };
   const stone = new THREE.InstancedMesh(CHUNK, MAT.stone, 1);
   stone.frustumCulled = false;
-  g.add(inst(MAT.crystal), inst(MAT.ice), stone, makeBird(), new THREE.Mesh(FROST, MAT.frost), new THREE.Mesh(PILE, MAT.ash));
+  g.add(inst(MAT.crystal), inst(MAT.ice), inst(MAT.mask), new THREE.Mesh(SOCK[0], MAT.sock), stone, makeBird(), new THREE.Mesh(FROST, MAT.frost), new THREE.Mesh(PILE, MAT.ash));
   return g;
 }
 
@@ -432,6 +441,83 @@ const D = {
       body.root.scale.set(s0.x * (1 + 0.1 * t), s0.y * (1 - 0.4 * t), s0.z * (1 + 0.1 * t));
       body.fade(1 - t);
     }, ease.in);
+  },
+  // Torre del castillo: se derrumba en piedras.
+  async rubble(B, body, dir) {
+    const p = body.root.position.clone();
+    const s0 = body.root.scale.clone();
+    if (!B.silent) { sfx('rumble'); sfx('stone'); }
+    shatter(B.scene, B.clock, { geometry: CHUNK, material: MAT.rock, points: volumePoints(p, body.height * 0.95, 0.3, 36), origin: p, push: dir.clone().multiplyScalar(0.05), force: 0.5, scale: 2, life: 1.9, spin: 4 });
+    burst(B.scene, B.clock, { origin: p.clone().setY(0.4), color: '#8a8070', count: 50, speed: 1.4, up: 0.8, life: 1.2, size: 0.2, additive: false, gravity: -0.6 });
+    B.shake = Math.max(B.shake, 0.16);
+    await B.clock.tween(0.35, (t) => { body.root.scale.set(s0.x, s0.y * (1 - t), s0.z); body.fade(1 - t); }, ease.in);
+    await B.clock.wait(0.8);
+  },
+  // Torre de Azkaban: se derrumba y se disuelve en niebla.
+  async mistfall(B, body) {
+    const p = body.root.position.clone();
+    const s0 = body.root.scale.clone();
+    if (!B.silent) sfx('rumble');
+    stream(B.scene, B.clock, { life: 1.1, every: 0.05, emit: (k) => smoke(B.scene, B.clock, { origin: p.clone().setY(body.height * (1 - k) * Math.random()), color: Math.random() < 0.5 ? '#6f7a78' : '#2c3a35', count: 5, size: 0.6, up: 0.6, life: 1.6, spread: 0.6 }) });
+    B.shake = Math.max(B.shake, 0.1);
+    await B.clock.tween(1.1, (t) => { body.root.scale.set(s0.x * (1 + 0.1 * t), s0.y * (1 - 0.8 * t), s0.z * (1 + 0.1 * t)); body.fade(1 - t); }, ease.in);
+  },
+  // Dobby: «plop», desaparece y deja caer un calcetín.
+  async plop(B, body) {
+    const p = body.root.position.clone();
+    const s0 = body.root.scale.clone();
+    await B.clock.tween(0.18, (t) => body.root.scale.copy(s0).multiplyScalar(1 + 0.08 * t));
+    if (!B.silent) sfx('plop');
+    burst(B.scene, B.clock, { origin: p.clone().setY(body.height * 0.5), color: '#f4f1ea', count: 40, speed: 1.6, up: 0.6, life: 0.45, size: 0.13, additive: false });
+    burst(B.scene, B.clock, { origin: p.clone().setY(body.height * 0.5), color: '#ffffff', count: 20, speed: 1, up: 0.4, life: 0.3, size: 0.1 });
+    body.fade(0);
+    body.root.scale.copy(s0).multiplyScalar(0.01);
+    // El calcetín cae girando y se queda un momento en el suelo.
+    const sock = new THREE.Group();
+    const mat = MAT.sock.clone();
+    mat.transparent = true;
+    for (const g of SOCK) { const m = new THREE.Mesh(g, mat); m.castShadow = true; sock.add(m); }
+    sock.scale.setScalar(1.6);
+    sock.position.copy(p).setY(body.height * 0.6);
+    B.scene.add(sock);
+    const y0 = sock.position.y;
+    await B.clock.tween(0.7, (t) => {
+      sock.position.y = 0.06 + (y0 - 0.06) * (1 - t * t);
+      sock.rotation.set(t * 4, t * 2, Math.min(1, t * 1.2) * Math.PI / 2);
+    }, ease.linear);
+    if (!B.silent) sfx('thunk');
+    await B.clock.wait(0.6);
+    await B.clock.tween(0.4, (t) => { mat.opacity = 1 - t; });
+    B.scene.remove(sock);
+    mat.dispose();
+  },
+  // Mortífago: cae de rodillas, se le rompe la máscara y se deshace en humo negro.
+  async kneel(B, body) {
+    const p = body.root.position.clone();
+    const A = body.actor;
+    const pose = { k: 0 };
+    const L = A?.layer((A, t, w) => {
+      const R = A.rig, k = pose.k;
+      A.lift.y -= 0.2 * k * w;
+      A.turn(R.L.thigh, -1.25 * k, 0, 0, w); A.turn(R.R.thigh, -1.25 * k, 0, 0, w);
+      A.turn(R.L.shin, 1.9 * k, 0, 0, w); A.turn(R.R.shin, 1.9 * k, 0, 0, w);
+      A.turn(R.chest, 0.3 * k, 0, 0, w); A.turn(R.head, 0.25 * k, 0, 0, w);
+      A.turn(R.L.upper, 0.1 * k, 0, -0.2 * k, w); A.turn(R.R.upper, 0.1 * k, 0, 0.2 * k, w);
+    }, { fade: 0 });
+    if (!B.silent) sfx('thunk');
+    if (L) await to(B, pose, 'k', 1, 0.45, ease.out);
+    else await B.clock.tween(0.45, (t) => { body.root.position.y = p.y - 0.25 * t; });
+    await B.clock.wait(0.15);
+    // La máscara se rompe.
+    const head = A ? A.where(A.rig.head, new THREE.Vector3()) : p.clone().setY(body.height * 0.75);
+    if (!B.silent) sfx('shatter');
+    shatter(B.scene, B.clock, { geometry: SHARD, material: MAT.mask, points: volumePoints(head.clone().setY(0), 0.12, 0.08, 12).map((q) => q.setY(head.y + (Math.random() - 0.5) * 0.12)), origin: head, push: new THREE.Vector3(0, 0, 0), force: 0.25, scale: 0.8, life: 1.6, spin: 8 });
+    burst(B.scene, B.clock, { origin: head, color: '#e8e2d2', count: 14, speed: 0.8, up: 0.3, life: 0.4, size: 0.06, additive: false });
+    await B.clock.wait(0.2);
+    if (!B.silent) sfx('ash');
+    stream(B.scene, B.clock, { life: 0.9, every: 0.05, emit: () => smoke(B.scene, B.clock, { origin: p.clone().setY(body.height * (0.1 + Math.random() * 0.5)), count: 6, size: 0.55, up: 0.9, life: 1.4, spread: 0.5 }) });
+    await B.clock.tween(0.9, (t) => { body.tint('#0b0b0d', t); body.fade(1 - t); }, ease.in);
+    L?.stop(0);
   },
   // Por defecto (personajes aún sin guion): se deshace en chispas de su bando.
   async spark(B, body, dir, tint) {
@@ -865,6 +951,90 @@ const ATK = {
     A.inner.scale.copy(s0);
     L.stop(0);
   },
+  // Torres: desde lo alto cae un rayo sobre el rival (azul la del castillo, verde Azkaban).
+  async towerBolt(c) {
+    const { B, A, def } = c;
+    const col = def.boltColor;
+    const top = A.root.position.clone().setY(A.height * 0.97);
+    if (!B.silent) sfx('charge');
+    burst(B.scene, B.clock, { origin: top, color: col, count: 40, speed: 0.6, up: 0.6, gravity: 0, life: 0.6, size: 0.12 });
+    const glow = B.light(col, 6, 1.6);
+    glow.set(14, top);
+    const s0 = A.root.scale.clone();
+    await B.clock.tween(0.35, (t) => A.root.scale.set(s0.x, s0.y * (1 + 0.06 * Math.sin(t * Math.PI)), s0.z));
+    // El rayo sube y cae en arco sobre el rival.
+    const hit = c.vpos.clone().setY(c.body.height * 0.6);
+    const peak = top.clone().lerp(hit, 0.5).setY(Math.max(top.y, hit.y) + 1.2);
+    const curve = new THREE.QuadraticBezierCurve3(top, peak, hit);
+    const pts = curve.getPoints(6);
+    if (!B.silent) sfx('zap');
+    for (let i = 0; i < pts.length - 1; i++) beam(B.scene, B.clock, { from: pts[i], to: pts[i + 1], color: col, width: 0.07, jag: 0.06, life: 0.5, grow: 0.04 });
+    await B.clock.wait(0.12);
+    glow.set(16, hit);
+    B.flash(hit, col, 50, 0.5);
+    burst(B.scene, B.clock, { origin: hit, color: col, count: 70, speed: 2.4, up: 1, life: 0.6, size: 0.11 });
+    shockwave(B.scene, B.clock, { origin: c.vpos.clone().setY(0.03), color: col, radius: 1.4, life: 0.5 });
+    B.shake = Math.max(B.shake, 0.1);
+    if (!B.silent) { sfx('impact'); buzz([20, 10, 25]); }
+    c.kill();
+    await B.clock.wait(0.3);
+    glow.free();
+  },
+  // Dobby: chasquea los dedos y el rival sale despedido por los aires.
+  async snap(c) {
+    const { B, A } = c;
+    const pose = { k: 0, flick: 0 };
+    const L = A.layer(aiming('R', pose, { up: 1.1, out: 0.3 }), { fade: 0 });
+    await to(B, pose, 'k', 1, 0.28, ease.out);
+    await B.clock.wait(0.1);
+    pose.flick = 0.8;
+    if (!B.silent) sfx('snap');
+    const tip = wandTip(A, 'R');
+    burst(B.scene, B.clock, { origin: tip, color: '#fff3c8', count: 24, speed: 1.2, up: 0.3, gravity: 0, life: 0.35, size: 0.08 });
+    shockwave(B.scene, B.clock, { origin: c.vpos.clone().setY(0.03), color: '#fff3c8', radius: 1, life: 0.4 });
+    B.flash(c.vpos.clone().setY(0.8), '#fff3c8', 25, 0.3);
+    await B.clock.wait(0.08);
+    if (!B.silent) sfx('whoosh');
+    // Vuela por los aires dando vueltas y cae.
+    const v = c.body.root, p0 = v.position.clone(), q0 = v.quaternion.clone();
+    const axis = new THREE.Vector3(0, 1, 0).cross(c.dir).normalize();
+    await B.clock.tween(0.75, (t, raw) => {
+      v.position.copy(p0).addScaledVector(c.dir, 1.2 * raw).setY(p0.y + Math.sin(raw * Math.PI) * 1.3);
+      v.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(axis, raw * TAU)).multiply(q0);
+    }, ease.linear);
+    v.quaternion.copy(q0);
+    v.position.y = p0.y;
+    burst(B.scene, B.clock, { origin: v.position.clone().setY(0.08), color: '#cdb89a', count: 30, speed: 1.2, up: 0.5, life: 0.5, size: 0.1, additive: false });
+    B.shake = Math.max(B.shake, 0.1);
+    if (!B.silent) { sfx('impact'); buzz([20, 10, 25]); }
+    c.kill();
+    pose.flick = 0;
+    await to(B, pose, 'k', 0, 0.3);
+    L.stop(0);
+  },
+  // Mortífagos: rayo verde corto con la varita.
+  async shortray(c) {
+    const { B, A } = c;
+    const pose = { k: 0, flick: 0 };
+    const L = A.layer(aiming('R', pose, { up: 1.3 }), { fade: 0 });
+    await to(B, pose, 'k', 1, 0.5, ease.inOut);
+    await B.clock.wait(0.12);
+    if (!B.silent) sfx('zap');
+    const from = wandTip(A, 'R');
+    const target = c.vpos.clone().setY(c.body.height * 0.55);
+    const glow = B.light(SOMBRA, 6, 1.6);
+    glow.set(10, target.clone().lerp(from, 0.3));
+    pose.flick = 0.4;
+    const ray = beam(B.scene, B.clock, { from, to: target, color: '#3dff7a', width: 0.06, life: 0.45, grow: 0.08 });
+    await B.clock.wait(0.1);
+    burst(B.scene, B.clock, { origin: target, color: '#6dff9a', count: 40, speed: 1.8, up: 0.8, life: 0.5, size: 0.09 });
+    c.kill();
+    await ray;
+    glow.free();
+    pose.flick = 0;
+    await to(B, pose, 'k', 0, 0.28);
+    L.stop(0);
+  },
 };
 
 // ---------- Rastros al andar ----------
@@ -1107,10 +1277,31 @@ export const CAST = {
     travel: { fn: slither({ speed: 0.85, sway: 0.1, leap: 0.3 }) },
     attack: ATK.bite, death: D.hiss,
   },
+  'Torre del castillo': {
+    file: 'torre-luz', kind: 'rigid', idle: [], boltColor: '#6cb6ff',
+    travel: { gait: () => {}, speed: 0.9, step: 1, sound: 'slide', trail: (B, A) => burst(B.scene, B.clock, { origin: A.root.position.clone().setY(0.05), color: '#cdb89a', count: 4, speed: 0.4, up: 0.2, life: 0.5, size: 0.1, additive: false, spread: 0.5 }), trailEvery: 0.25 },
+    attack: ATK.towerBolt, death: D.rubble,
+  },
+  'Torre de la prisión': {
+    file: 'torre-sombra', kind: 'rigid', idle: [], boltColor: '#3fdc8a',
+    wakeFx: (B, pos) => stream(B.scene, B.clock, { life: 0.6, every: 0.05, emit: () => smoke(B.scene, B.clock, { origin: pos.clone().setY(0.2 + Math.random() * 1.2), color: '#5d6a66', count: 4, size: 0.6, up: 0.5, life: 1.4, spread: 0.7 }) }),
+    travel: { gait: () => {}, speed: 0.9, step: 1, sound: 'swoosh', trail: (B, A) => smoke(B.scene, B.clock, { origin: A.root.position.clone().setY(0.25), color: '#5d6a66', count: 4, size: 0.55, up: 0.3, life: 1.3, spread: 0.6 }), trailEvery: 0.22 },
+    attack: ATK.towerBolt, death: D.mistfall,
+  },
+  Dobby: {
+    file: 'dobby', wand: 'R', idle: [breathe, (A, t, w) => A.turn(A.rig.head, Math.sin(t * 2.3) * 0.05, 0, Math.sin(t * 1.7) * 0.08, w)],
+    travel: { gait: walking({ legs: 0.5, arms: 0.32, bob: 1.8, lean: 0.05 }), speed: 0.95, step: 0.19 },
+    attack: ATK.snap, death: D.plop,
+  },
+  'Mortífago': {
+    file: 'mortifago', wand: 'R', idle: [breathe],
+    travel: { gait: walking({ legs: 0.36, arms: 0.1, hold: 'R', lean: 0.03 }), speed: 0.55, step: 0.26 },
+    attack: ATK.shortray, death: D.kneel,
+  },
 };
 
 // Orden de carga en segundo plano (primero los ya guionizados).
-const ORDER = ['Dumbledore', 'Voldemort', 'McGonagall', 'Bellatrix', 'Harry', 'Lucius Malfoy', 'Hermione', 'Dementor', 'Fawkes', 'Basilisco', 'Buckbeak', 'Nagini'];
+const ORDER = ['Dumbledore', 'Voldemort', 'McGonagall', 'Bellatrix', 'Harry', 'Lucius Malfoy', 'Hermione', 'Dementor', 'Fawkes', 'Basilisco', 'Buckbeak', 'Nagini', 'Torre del castillo', 'Torre de la prisión', 'Dobby', 'Mortífago'];
 
 // ---------- El reparto en el tablero ----------
 export function createCast(assets) {
@@ -1133,7 +1324,7 @@ export function createCast(assets) {
       if (!def || !type) continue;
       try {
         const gltf = await loadGLB(BASE + def.file + '.glb');
-        const tpl = template(gltf, { height: (assets.heights[type] ?? 1.6) * 0.94, bones: def.bones, yaw: def.yaw });
+        const tpl = template(gltf, { height: (assets.heights[type] ?? 1.6) * 0.94, bones: def.bones, yaw: def.yaw, kind: def.kind });
         await warm?.(new Actor(tpl));
         tpls.set(def.file + ':' + type, tpl);
       } catch (e) { console.warn('No se pudo cargar', name, e); }
@@ -1161,6 +1352,7 @@ export function createCast(assets) {
     const base = p.position.clone();
     A.root.scale.setScalar(0.7);
     A.glow(tint, 2.5);
+    def.wakeFx?.(B, base);
     if (!quiet) {
       burst(B.scene, B.clock, { origin: base.clone().setY(0.2), color: tint, count: 70, speed: 1.3, up: 3.2, life: 0.8, size: 0.13 });
       shockwave(B.scene, B.clock, { origin: base.clone().setY(0.03), color: tint, radius: 1.1, life: 0.45 });
