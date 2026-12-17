@@ -249,5 +249,7 @@ export class Actor {
   }
   dispose() {
     for (const m of this.materials) m.dispose();
+    // Cada clon trae esqueletos propios con su textura de huesos: se liberan con él.
+    this.model.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
   }
 }

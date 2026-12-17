@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import '@fontsource/cormorant-garamond/latin-600.css';
 import '@fontsource/alegreya-sans/latin-500.css';
 import './ui.css';
-import { Clockwork, burst, shockwave, spriteTexture } from './core/fx.js';
+import { Clockwork, burst, shockwave, spriteTexture, flushParticles } from './core/fx.js';
 import { Board } from './core/game.js';
 import { squarePos, squareAt } from './core/squares.js';
 import { settings } from './store.js';
@@ -149,7 +149,54 @@ function fitCamera(soft = false) {
 function pixelRatio() {
   // En automático, como mucho 1,5: a más resolución el portátil va justo y apenas se nota.
   const cap = settings.quality === 'low' ? 1 : settings.quality === 'high' ? 2 : 1.5;
-  return Math.min(devicePixelRatio, cap);
+  return Math.min(devicePixelRatio, cap) * (settings.quality === 'high' ? 1 : tune.scale);
+}
+
+// ---------- Calidad adaptable ----------
+// Si el dispositivo no llega a ~50 fps se va cediendo por pasos: primero el reflejo del suelo
+// y la sombra a medio ritmo, luego resolución (hasta un 60 %). Si va sobrado, se recupera.
+// Si bajar no mejora nada (pantallas fijadas a 30 fps, ahorro de batería), se deshace y no
+// se vuelve a intentar en un rato: no se pierde nitidez a cambio de nada.
+const tune = { avg: 1 / 60, scale: 1, level: 0, since: 0, before: 0, judging: false, hold: 0 };
+function setLevel(level) {
+  tune.level = level;
+  app.world?.setReflect(level === 0);
+  const scale = level <= 1 ? 1 : Math.max(0.6, 0.85 ** (level - 1));
+  if (scale !== tune.scale) { tune.scale = scale; app.relayout(true); }
+}
+function adapt(dt) {
+  if (settings.quality === 'high' || document.hidden || dt <= 0 || dt > 0.25) return;
+  tune.avg += (dt - tune.avg) * 0.05;
+  tune.since += dt;
+  tune.hold = Math.max(0, tune.hold - dt);
+  if (tune.judging && tune.since > 1.6) {
+    tune.judging = false;
+    // No ha servido: vuelve atrás y deja de bajar durante 30 s.
+    if (tune.avg > tune.before * 0.92) { setLevel(tune.level - 1); tune.hold = 30; tune.since = 0; }
+  }
+  if (tune.avg > 1 / 48 && tune.since > 1.6 && tune.level < 5 && tune.hold === 0) {
+    tune.before = tune.avg;
+    tune.judging = true;
+    tune.since = 0;
+    setLevel(tune.level + 1);
+  } else if (tune.avg < 1 / 57 && tune.since > 5 && tune.level > 0) {
+    tune.since = 0;
+    setLevel(tune.level - 1);
+  }
+}
+app.tune = tune;
+
+// ---------- Shaders fijados ----------
+// three.js borra un programa en cuanto ningún material lo usa; como cada personaje se crea y se
+// desecha en su duelo, el siguiente duelo volvía a compilarlo todo (tirón de 50-150 ms) y el
+// precalentado de la carga se perdía. Cada programa nuevo queda fijado con una referencia de
+// más: solo hay unas decenas de variantes y se reutilizan para siempre.
+let pinned = 0;
+function pinPrograms() {
+  const list = renderer.info.programs;
+  if (!list || list.length === pinned) return;
+  for (const p of list) if (!p.pinned) { p.pinned = true; p.usedTimes++; }
+  pinned = list.length;
 }
 
 app.relayout = (soft = true) => {
@@ -299,15 +346,19 @@ let frame = 0;
 renderer.setAnimationLoop((now) => {
   timer.update(now);
   // Hasta 10 fps el reloj va a tiempo real: si el móvil va justo, la animación no se ralentiza.
-  const dt = Math.min(timer.getDelta(), 1 / 10);
-  if (!ffBusy) tick(dt);
+  const raw = timer.getDelta();
+  const dt = Math.min(raw, 1 / 10);
+  if (!ffBusy) { adapt(raw); tick(dt); }
 });
 function tick(dt) {
   elapsed += dt;
   if (!app.current) return;
   const { board } = app.current;
   frame++;
-  renderer.shadowMap.needsUpdate = clock.tweens.length > 0 || !!down || frame % 15 === 0;
+  // La sombra solo se recalcula si algo se mueve; si el dispositivo va justo, a medio ritmo.
+  const moving = clock.tweens.length > 0 || !!down;
+  renderer.shadowMap.needsUpdate = moving ? tune.level === 0 || frame % 2 === 0 : frame % 15 === 0;
+  app.world?.setReflectEvery(app.mode === 'game' ? 3 : 2);
   // Menú: cámara que se mece despacio, entrada con acercamiento y zoom al abrir una ventana.
   if (app.mode === 'home') {
     board.zoom = !$('#sheet').hidden ? 0.84 : app.intro ? 1.55 : 1;
@@ -330,7 +381,9 @@ function tick(dt) {
     shift.lerp(shiftGoal, 1 - Math.exp(-dt * 4));
     applyShift();
     for (const h of app.hooks) h(dt, elapsed);
+    flushParticles();
     renderer.render(scene, camera);
+    pinPrograms();
     renderer.shadowMap.needsUpdate = true;
     if (fly.t >= 1) { fly = null; controls.update(); }
     return;
@@ -385,7 +438,9 @@ function tick(dt) {
   shift.lerp(shiftGoal, k * 1.6);
   applyShift();
   for (const h of app.hooks) h(dt, elapsed);
+  flushParticles();
   renderer.render(scene, camera);
+  pinPrograms();
   camera.position.sub(jitter);
 }
 
@@ -469,7 +524,9 @@ async function warmup() {
   ];
   for (const e of extra) { e.position.copy(o); scene.add(e); }
   try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
+  pinPrograms();
   renderer.shadowMap.needsUpdate = true;
+  flushParticles();
   renderer.render(scene, camera);
   for (const e of extra) scene.remove(e);
   tmp.update(10);
@@ -485,6 +542,7 @@ async function warmActor(A) {
     for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (o.material[k]) renderer.initTexture(o.material[k]);
   });
   try { await renderer.compileAsync(A.root, camera, scene); } catch { /* se compilará al usarse */ }
+  pinPrograms();
   scene.remove(A.root);
   A.dispose();
 }
@@ -510,6 +568,7 @@ async function boot() {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.45;
   app.world = buildWorld({ scene, quality: settings.quality, boardBox: assets.boardBox });
+  app.world.setReflect?.(tune.level === 0);
   assets.fxLights = app.world.fxLights;
   assets.cast = createCast(assets);
   scene.userData.camera = camera;

@@ -491,14 +491,16 @@ export function buildWorld({ scene, quality, boardBox }) {
   floor.position.y = floorY;
   floor.receiveShadow = true;
   scene.add(floor);
+  let mirror = null;
   if (reflect) {
-    const mirror = new Reflector(new THREE.PlaneGeometry(W, L), {
+    mirror = new Reflector(new THREE.PlaneGeometry(W, L), {
       textureWidth: Math.round(innerWidth * 0.4), textureHeight: Math.round(innerHeight * 0.4), color: '#5e5e66',
     });
-    // El reflejo es tenue y borroso: basta con renderizarlo un fotograma de cada dos.
+    // El reflejo es tenue y borroso: basta con renderizarlo un fotograma de cada dos (de cada
+    // tres en partida, donde casi todo el suelo queda detrás del tablero).
     const paint = mirror.onBeforeRender;
     let odd = 0;
-    mirror.onBeforeRender = function (...args) { if ((odd++ & 1) === 0) paint.apply(this, args); };
+    mirror.onBeforeRender = function (...args) { if (odd++ % (mirror.userData.every ?? 2) === 0) paint.apply(this, args); };
     mirror.rotation.x = -Math.PI / 2;
     mirror.position.y = floorY - 0.01;
     scene.add(mirror);
@@ -556,5 +558,12 @@ export function buildWorld({ scene, quality, boardBox }) {
       glow.forEach((l, i) => { l.intensity = 44 + Math.sin(t * 5 + i) * 2.5 + Math.sin(t * 11.7 + i * 2) * 1.2; });
     },
     fxLights,
+    // Calidad adaptable: sin reflejo el suelo queda opaco (sin cambiar de shader).
+    setReflect(on) {
+      if (!mirror) return;
+      mirror.visible = on;
+      floor.material.opacity = on ? 0.82 : 1;
+    },
+    setReflectEvery(n) { if (mirror) mirror.userData.every = n; },
   };
 }

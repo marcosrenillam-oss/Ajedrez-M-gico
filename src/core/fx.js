@@ -17,16 +17,24 @@ export class Clockwork {
   wait(d) { return this.tween(d, () => {}); }
   every(fn) { this.updaters.push(fn); }
   update(dt) {
-    for (const tw of [...this.tweens]) {
+    // Los tweens que nacen durante la vuelta esperan al fotograma siguiente.
+    const run = this.tweens;
+    this.tweens = [];
+    const live = [];
+    for (const tw of run) {
       tw.t += dt;
       const k = Math.min(1, tw.t / tw.d);
       tw.fn(tw.e(k), k);
-      if (k >= 1) { this.tweens.splice(this.tweens.indexOf(tw), 1); tw.res(); }
+      if (k >= 1) tw.res(); else live.push(tw);
     }
+    this.tweens = live.concat(this.tweens);
+    this.tick(dt);
+  }
+  tick(dt) {
     // Los efectos que nacen dentro de otro (p. ej. un stream) entran en la lista nueva, no se pierden.
-    const run = this.updaters;
+    const ups = this.updaters;
     this.updaters = [];
-    const keep = run.filter((fn) => fn(dt) !== false);
+    const keep = ups.filter((fn) => fn(dt) !== false);
     this.updaters = keep.concat(this.updaters);
   }
   stop() { this.alive = false; this.tweens = []; this.updaters = []; }
@@ -50,37 +58,139 @@ export function spriteTexture() {
   return spriteTex;
 }
 
+// ---------- Partículas ----------
+// Todas las chispas, el polvo y el humo comparten unas pocas nubes de puntos fijas (una por tipo
+// de mezcla): un solo dibujo por tipo, sin crear geometrías ni materiales en cada efecto y sin
+// basura para el recolector. Cada burst toma huecos libres y los devuelve al apagarse.
+const POOL_SIZE = 4096;
+const pools = new Map();
+const _c = new THREE.Color();
+function particleMaterial(additive, textured) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: textured ? spriteTexture() : null }, scale: { value: 300 } },
+    vertexShader: /* glsl */ `
+      attribute vec4 tint; attribute float psize;
+      uniform float scale;
+      varying vec4 vTint;
+      #include <fog_pars_vertex>
+      void main() {
+        vTint = tint;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = tint.a > 0.0 ? psize * (scale / -mvPosition.z) : 0.0;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      ${textured ? 'uniform sampler2D map;' : ''}
+      varying vec4 vTint;
+      #include <fog_pars_fragment>
+      void main() {
+        vec4 c = vTint;
+        ${textured ? 'c *= texture2D(map, gl_PointCoord);' : ''}
+        if (c.a < 0.003) discard;
+        gl_FragColor = c;
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+    transparent: true, depthWrite: false, fog: true,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+  return m;
+}
+function pool(scene, additive, textured) {
+  const key = (additive ? 'a' : 'n') + (textured ? 't' : 's');
+  let P = pools.get(key);
+  if (!P) {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(POOL_SIZE * 3), tint = new Float32Array(POOL_SIZE * 4), size = new Float32Array(POOL_SIZE);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('tint', new THREE.BufferAttribute(tint, 4).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('psize', new THREE.BufferAttribute(size, 1).setUsage(THREE.DynamicDrawUsage));
+    const mesh = new THREE.Points(geo, particleMaterial(additive, textured));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    const _s = new THREE.Vector2();
+    mesh.onBeforeRender = (renderer) => { mesh.material.uniforms.scale.value = renderer.getDrawingBufferSize(_s).y / 2; };
+    P = { mesh, geo, pos, tint, size, vel: new Float32Array(POOL_SIZE * 3), free: [], top: 0, used: 0, dirty: false, frame: -1 };
+    pools.set(key, P);
+  }
+  // Escena nueva (cambio de pantalla): lo que quedara encendido se apaga.
+  if (P.mesh.parent !== scene) {
+    scene.add(P.mesh);
+    P.tint.fill(0); P.free.length = 0; P.top = 0; P.used = 0;
+    P.geo.setDrawRange(0, 0);
+    P.dirty = true;
+  }
+  return P;
+}
+function take(P) {
+  if (P.free.length) { P.used++; return P.free.pop(); }
+  if (P.top < POOL_SIZE) { P.used++; return P.top++; }
+  return -1;
+}
+function give(P, i) {
+  P.tint[i * 4 + 3] = 0;
+  P.free.push(i);
+  if (--P.used === 0) { P.top = 0; P.free.length = 0; }
+}
+// Se sube a la GPU una vez por fotograma, y solo hasta el último hueco en uso.
+function flush(P) {
+  if (!P.dirty) return;
+  P.dirty = false;
+  const g = P.geo;
+  g.setDrawRange(0, P.top);
+  for (const name of ['position', 'tint', 'psize']) {
+    const a = g.attributes[name];
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, P.top * a.itemSize);
+    a.needsUpdate = true;
+  }
+}
+export function flushParticles() { for (const P of pools.values()) flush(P); }
+
 // Chispas/polvo: una nube de puntos que sale disparada y se apaga.
 export function burst(scene, clock, { origin, color = '#fff', count = 80, speed = 3, up = 2, size = 0.09, life = 0.9, gravity = -4, square = false, additive = true, wind = null, spread = 0, opacity = 1 }) {
-  const pos = new Float32Array(count * 3);
-  const vel = [];
-  for (let i = 0; i < count; i++) {
-    pos.set([origin.x + (Math.random() - 0.5) * spread, origin.y + (Math.random() - 0.5) * spread, origin.z + (Math.random() - 0.5) * spread], i * 3);
-    const dir = new THREE.Vector3().randomDirection();
-    dir.y = Math.abs(dir.y) * 0.6 + 0.2;
-    vel.push(dir.multiplyScalar(speed * (0.3 + Math.random())).add(new THREE.Vector3(0, up * Math.random(), 0)));
+  const P = pool(scene, additive, !square);
+  const slots = [];
+  _c.set(color);
+  const r = _c.r, g = _c.g, b = _c.b;
+  for (let n = 0; n < count; n++) {
+    const i = take(P);
+    if (i < 0) break;
+    slots.push(i);
+    P.pos[i * 3] = origin.x + (Math.random() - 0.5) * spread;
+    P.pos[i * 3 + 1] = origin.y + (Math.random() - 0.5) * spread;
+    P.pos[i * 3 + 2] = origin.z + (Math.random() - 0.5) * spread;
+    // Dirección al azar (como randomDirection) con la vertical siempre hacia arriba.
+    const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, rr = Math.sqrt(1 - u * u);
+    const k = speed * (0.3 + Math.random());
+    P.vel[i * 3] = rr * Math.cos(th) * k;
+    P.vel[i * 3 + 1] = (Math.abs(u) * 0.6 + 0.2) * k + up * Math.random();
+    P.vel[i * 3 + 2] = rr * Math.sin(th) * k;
+    P.tint[i * 4] = r; P.tint[i * 4 + 1] = g; P.tint[i * 4 + 2] = b; P.tint[i * 4 + 3] = opacity;
+    P.size[i] = size;
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({
-    color, size, map: square ? null : spriteTexture(), transparent: true, depthWrite: false,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true,
-  });
-  const pts = new THREE.Points(geo, mat);
-  scene.add(pts);
+  if (!slots.length) return;
+  P.dirty = true;
+  const wx = wind?.x ?? 0, wy = wind?.y ?? 0, wz = wind?.z ?? 0;
   let t = 0;
   clock.every((dt) => {
     t += dt;
-    for (let i = 0; i < count; i++) {
-      vel[i].y += gravity * dt;
-      if (wind) vel[i].addScaledVector(wind, dt);
-      vel[i].multiplyScalar(1 - 1.5 * dt);
-      pos[i * 3] += vel[i].x * dt; pos[i * 3 + 1] += vel[i].y * dt; pos[i * 3 + 2] += vel[i].z * dt;
-      if (pos[i * 3 + 1] < 0.02) { pos[i * 3 + 1] = 0.02; vel[i].y *= -0.3; }
+    const drag = 1 - 1.5 * dt;
+    const a = opacity * (1 - Math.min(1, t / life) ** 2);
+    const { pos, vel, tint } = P;
+    for (const i of slots) {
+      const j = i * 3;
+      vel[j] = (vel[j] + wx * dt) * drag;
+      vel[j + 1] = (vel[j + 1] + gravity * dt + wy * dt) * drag;
+      vel[j + 2] = (vel[j + 2] + wz * dt) * drag;
+      pos[j] += vel[j] * dt; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += vel[j + 2] * dt;
+      if (pos[j + 1] < 0.02) { pos[j + 1] = 0.02; vel[j + 1] *= -0.3; }
+      tint[i * 4 + 3] = a;
     }
-    geo.attributes.position.needsUpdate = true;
-    mat.opacity = opacity * (1 - Math.min(1, t / life) ** 2);
-    if (t >= life) { scene.remove(pts); geo.dispose(); mat.dispose(); return false; }
+    P.dirty = true;
+    if (t >= life) { for (const i of slots) give(P, i); return false; }
   });
 }
 
