@@ -286,6 +286,8 @@ export class Board {
     const role = this.role(p);
     const goal = squarePos(victimSq ?? to);
     const cast = this.assets.cast?.ready(p);
+    // Si su personaje aún no ha llegado, que sea el siguiente en cargarse.
+    if (!cast) this.assets.cast?.want?.(p);
     if (this.cinematic) { this.focus.copy(p.position).lerp(goal, 0.5); this.zoom = victimSq ? 0.6 : 0.76; }
     if (victimSq && !cast) this.duelCam(p.position, goal);
     try {

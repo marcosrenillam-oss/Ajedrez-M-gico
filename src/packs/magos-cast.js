@@ -1302,8 +1302,9 @@ export const CAST = {
   },
 };
 
-// Orden de carga en segundo plano (primero los ya guionizados).
-const ORDER = ['Dumbledore', 'Voldemort', 'McGonagall', 'Bellatrix', 'Harry', 'Lucius Malfoy', 'Hermione', 'Dementor', 'Fawkes', 'Basilisco', 'Buckbeak', 'Nagini', 'Torre del castillo', 'Torre de la prisión', 'Dobby', 'Mortífago'];
+// Orden de carga en segundo plano: el de una partida real (peones y caballos salen primero,
+// torres y reyes casi nunca en la apertura).
+const ORDER = ['Dobby', 'Mortífago', 'Fawkes', 'Basilisco', 'Buckbeak', 'Nagini', 'Harry', 'Lucius Malfoy', 'Hermione', 'Dementor', 'McGonagall', 'Bellatrix', 'Dumbledore', 'Voldemort', 'Torre del castillo', 'Torre de la prisión'];
 
 // ---------- El reparto en el tablero ----------
 export function createCast(assets) {
@@ -1312,26 +1313,49 @@ export function createCast(assets) {
   const heightOf = (p) => (assets.heights[p.userData.type] ?? 1.6) * 0.94;
   const ready = (p) => { const def = CAST[nameOf(p)]; return def && tpls.get(def.file + ':' + p.userData.type) ? def : null; };
 
-  // Carga los personajes uno a uno sin molestar (warm sube texturas y compila en la GPU).
+  // Carga los personajes en segundo plano sin molestar: se descargan varios a la vez y se
+  // preparan de uno en uno (warm sube texturas y compila en la GPU). La cola va por orden de
+  // juego y want() adelanta al que esté a punto de jugar.
+  let queue = [];
+  const types = {};
+  const loading = new Map();
+  let warmFn = null;
+  let prep = Promise.resolve();
+  function startNext() {
+    const name = queue.shift();
+    if (!name) return null;
+    const def = CAST[name], type = types[name];
+    const job = loadGLB(BASE + def.file + '.glb').then((gltf) => {
+      // Las descargas van en paralelo; la preparación en la GPU, de una en una.
+      const step = prep.then(async () => {
+        const tpl = template(gltf, { height: (assets.heights[type] ?? 1.6) * 0.94, bones: def.bones, yaw: def.yaw, kind: def.kind });
+        await warmFn?.(new Actor(tpl));
+        tpls.set(def.file + ':' + type, tpl);
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      prep = step.catch(() => {});
+      return step;
+    }).catch((e) => { console.warn('No se pudo cargar', name, e); });
+    loading.set(name, job);
+    return job;
+  }
+  async function lane() { for (let job; (job = startNext()); ) await job; }
   async function preload(warm) {
+    warmFn = warm;
     const fx = fxWarmGroup();
     await warm?.({ root: fx, model: fx, update() {}, dispose() {} });
-    const types = {};
     for (const color of ['white', 'black']) for (const type of ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn']) {
       for (let v = 0; v < assets.variants(type, color); v++) types[assets.name(type, color, v)] = type;
     }
-    for (const name of ORDER) {
-      const def = CAST[name];
-      const type = types[name];
-      if (!def || !type) continue;
-      try {
-        const gltf = await loadGLB(BASE + def.file + '.glb');
-        const tpl = template(gltf, { height: (assets.heights[type] ?? 1.6) * 0.94, bones: def.bones, yaw: def.yaw, kind: def.kind });
-        await warm?.(new Actor(tpl));
-        tpls.set(def.file + ':' + type, tpl);
-      } catch (e) { console.warn('No se pudo cargar', name, e); }
-      await new Promise((r) => setTimeout(r, 60));
-    }
+    queue = queue.concat(ORDER.filter((n) => CAST[n] && types[n] && !queue.includes(n)));
+    await Promise.all([lane(), lane(), lane()]);
+  }
+  // Pasa al principio de la cola el personaje de esta pieza (si aún no se ha empezado a cargar).
+  function want(p) {
+    if (!p) return;
+    const name = nameOf(p);
+    const i = queue.indexOf(name);
+    if (i > 0) { queue.splice(i, 1); queue.unshift(name); }
   }
 
   function wakeActor(B, p, def) {
@@ -1419,6 +1443,7 @@ export function createCast(assets) {
   return {
     preload,
     ready,
+    want,
     // Muerte de una pieza capturada por alguien sin guion propio.
     async kill(B, V, dir) {
       const tint = V.userData.color === 'black' ? SOMBRA : LUZ;

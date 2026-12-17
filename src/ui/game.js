@@ -216,6 +216,9 @@ const legalTo = (from, to) => g.chess.moves({ square: from, verbose: true }).fil
 function select(square) {
   selected = square;
   showTargets(square);
+  // Mientras se piensa la jugada, su personaje pasa el primero en la cola de carga.
+  const B = app.current?.board;
+  B?.assets.cast?.want?.(B.pieces.get(square));
   sfx('select');
   buzz(6);
 }
